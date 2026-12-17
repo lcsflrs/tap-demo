@@ -235,7 +235,8 @@ reage aos fatos e avança ou compensa.
 O `SagaWatchdogService` do `order` varre a cada `SAGA_WATCHDOG_POLL_MS` (30 s)
 os pedidos `PROCESSING` cujo passo começou há mais de `SAGA_TIMEOUT_MS`
 (default 10 min, acima da janela de retry dos consumers: 5 s + 30 s + 300 s).
-Pedidos com comando ainda `PENDING` na outbox ficam de fora: broker fora não é
+Pedidos com comando ainda não publicado na outbox (`PENDING`, ou `CLAIMED` com
+o publish preso num broker fora) ficam de fora: broker fora não é
 participante calado. Cada pedido vencido vira um `TimeoutOrderSagaCommand`
 transacional; o motivo de falha começa com `Saga timeout`.
 
