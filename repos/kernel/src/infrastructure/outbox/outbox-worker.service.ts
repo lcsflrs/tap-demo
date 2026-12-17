@@ -4,7 +4,7 @@ import {
   Injectable,
   Logger,
   OnApplicationBootstrap,
-  OnModuleDestroy,
+  Optional,
 } from '@nestjs/common';
 import type { KernelPrismaClient } from '../prisma/prisma-delegates';
 import { OutboxStatusValues } from '../prisma/prisma-delegates';
@@ -13,6 +13,7 @@ import {
   PRISMA_MODULE_OPTIONS,
 } from '../prisma/prisma.tokens';
 import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import { ShutdownCoordinator } from '../shutdown/shutdown-coordinator';
 import { UnroutableMessageError } from '../rabbitmq/unroutable-message.error';
 import { groupForPublication } from './outbox-groups';
 
@@ -43,9 +44,7 @@ export type ClaimedRow = {
  * por `eventId`.
  */
 @Injectable()
-export class OutboxWorkerService
-  implements OnApplicationBootstrap, OnModuleDestroy
-{
+export class OutboxWorkerService implements OnApplicationBootstrap {
   private readonly logger = new Logger(OutboxWorkerService.name);
   private readonly enabled =
     (process.env.OUTBOX_WORKER_ENABLED ?? 'true').toLowerCase() !== 'false';
@@ -103,6 +102,7 @@ export class OutboxWorkerService
   private interval: ReturnType<typeof setInterval> | undefined;
   private processing = false;
   private stopping = false;
+  private draining?: Promise<void>;
 
   constructor(
     @Inject(KERNEL_PRISMA_CLIENT)
@@ -110,6 +110,7 @@ export class OutboxWorkerService
     private readonly rabbitmq: RabbitmqService,
     @Inject(PRISMA_MODULE_OPTIONS)
     prismaOptions: { schema: string },
+    @Optional() private readonly shutdown?: ShutdownCoordinator,
   ) {
     const schema = assertSchemaName(prismaOptions.schema);
     this.table = `"${schema}"."MessageOutbox"`;
@@ -117,6 +118,13 @@ export class OutboxWorkerService
   }
 
   onApplicationBootstrap() {
+    if (this.shutdown) {
+      this.shutdown.register('outbox', (deadline) => this.drain(deadline));
+    } else {
+      this.logger.warn(
+        'No ShutdownCoordinator: the outbox will not drain on shutdown',
+      );
+    }
     if (!this.enabled) {
       this.logger.log('Outbox worker disabled (OUTBOX_WORKER_ENABLED=false)');
       return;
@@ -137,19 +145,34 @@ export class OutboxWorkerService
     );
   }
 
-  async onModuleDestroy() {
+  /**
+   * Para o loop, espera a iteração em curso (até OUTBOX_SHUTDOWN_DRAIN_MS ou
+   * `deadline`, o que vier antes) e devolve os claims desta instância.
+   * Chamado pelo ShutdownCoordinator depois de o consumo parar.
+   */
+  drain(deadline?: number): Promise<void> {
+    this.draining ??= this.drainOnce(deadline);
+    return this.draining;
+  }
+
+  private async drainOnce(deadline?: number): Promise<void> {
     this.stopping = true;
     if (this.interval) {
       clearInterval(this.interval);
       this.interval = undefined;
     }
-    const deadline = Date.now() + this.shutdownDrainMs;
-    while (this.processing && Date.now() < deadline) {
+    const started = Date.now();
+    const until = Math.min(
+      started + this.shutdownDrainMs,
+      deadline ?? Number.POSITIVE_INFINITY,
+    );
+    while (this.processing && Date.now() < until) {
       await delay(50);
     }
     if (this.processing) {
       this.logger.warn(
-        `Outbox drain timeout (${this.shutdownDrainMs}ms); forcing shutdown`,
+        `Outbox drain timeout (${Math.max(0, until - started)}ms of ` +
+          `OUTBOX_SHUTDOWN_DRAIN_MS=${this.shutdownDrainMs}); forcing shutdown`,
       );
     }
     await this.releaseOwnClaims();

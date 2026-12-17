@@ -27,6 +27,11 @@ export type { DomainEventDelegateName } from './prisma/prisma.tokens';
 export { PrismaProcessedInboundEventRepository } from './processed-inbound/prisma-processed-inbound-event.repository';
 export { RabbitmqModule } from './rabbitmq/rabbitmq.module';
 export {
+  ShutdownCoordinator,
+  type ShutdownDrainer,
+} from './shutdown/shutdown-coordinator';
+export { enableGracefulShutdown } from './shutdown/graceful-shutdown';
+export {
   EXCHANGE_NAME,
   RabbitmqService,
   type PublishOptions,
