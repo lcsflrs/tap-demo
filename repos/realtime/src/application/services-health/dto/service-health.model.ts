@@ -22,7 +22,7 @@ export class ServiceHealthModel {
 
   @Field({
     description:
-      "'ok' | 'degraded' | 'unreachable' — agregado entre alcance + dependências",
+      "'ok' | 'degraded' | 'draining' | 'unreachable' — agregado entre alcance + dependências ('draining': serviço em shutdown)",
   })
   status: string;
 

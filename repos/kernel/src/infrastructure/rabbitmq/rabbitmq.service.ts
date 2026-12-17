@@ -1,7 +1,7 @@
 import {
   Injectable,
   Logger,
-  OnModuleDestroy,
+  OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
 import {
@@ -62,12 +62,17 @@ export type PublishOptions = {
 };
 
 @Injectable()
-export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
+export class RabbitmqService implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(RabbitmqService.name);
   private connection!: AmqpConnectionManager;
   private channel!: ChannelWrapper;
   private opsChannel?: ChannelWrapper;
-  private readonly subscriptionChannels: ChannelWrapper[] = [];
+  private readonly subscriptions: Subscription[] = [];
+  /** Falso a partir do shutdown: deliveries novos não chegam ao handler. */
+  private consuming = true;
+  private closed = false;
+  /** Handlers em execução, para o shutdown esperar o ack/nack deles. */
+  private readonly inFlight = new Set<Promise<void>>();
   private connected = false;
   /**
    * Devoluções (`basic.return`) por `x-tap-publish-id`. O broker manda o
@@ -172,6 +177,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
    * "desconhecido", nunca como zero.
    */
   async dlqDepth(): Promise<number | null> {
+    if (this.closed) return null;
     try {
       const ch = await this.getOpsChannel();
       const reply = await ch.checkQueue(DLQ_NAME);
@@ -209,6 +215,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         ? null
         : resolveRetryPolicy(options?.retryPolicy ?? 'default');
 
+    const subscription: Subscription = { queue };
     const ch = this.connection.createChannel({
       setup: async (channel: ConfirmChannel) => {
         if (policy) {
@@ -236,14 +243,24 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         // Limita mensagens sem ack por canal: sem isso o broker entrega a
         // fila inteira de uma vez e o handler roda tudo em paralelo.
         await channel.prefetch(consumerPrefetch());
-        await channel.consume(queue, (msg) => {
+        if (!this.consuming) return;
+        const acks = tolerantAcks(channel, this.logger);
+        const { consumerTag } = await channel.consume(queue, (msg) => {
           if (!msg) return;
-          void this.handleDelivery(channel, queue, msg, policy, handler);
+          // Em shutdown: sem handler e sem ack; o broker devolve a mensagem
+          // à fila quando o canal fechar.
+          if (!this.consuming) return;
+          this.track(this.handleDelivery(acks, queue, msg, policy, handler));
         });
+        subscription.channel = channel;
+        subscription.consumerTag = consumerTag;
+        // O shutdown pode ter começado enquanto o consume era registrado.
+        if (!this.consuming) await this.cancelSubscription(subscription);
       },
     });
+    subscription.wrapper = ch;
+    this.subscriptions.push(subscription);
     await ch.waitForConnect();
-    this.subscriptionChannels.push(ch);
     this.logger.log(
       `Subscribed to [${routingKeys.join(', ')}] on queue "${queue}" ` +
         (policy
@@ -271,8 +288,58 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Primeira fase do shutdown: cancela os consumers (o broker para de
+   * entregar) e espera os handlers em voo darem ack/nack até `deadline`.
+   */
+  async stopConsuming(deadline: number): Promise<void> {
+    this.consuming = false;
+    await Promise.all(
+      this.subscriptions.map((subscription) =>
+        this.cancelSubscription(subscription),
+      ),
+    );
+    if (this.inFlight.size === 0) return;
+    this.logger.log(`Waiting for ${this.inFlight.size} in-flight handler(s)`);
+    const finished = await settleBefore(
+      Promise.allSettled([...this.inFlight]),
+      deadline - Date.now(),
+    );
+    if (!finished) {
+      this.logger.warn(
+        `Shutdown deadline reached with ${this.inFlight.size} handler(s) in flight; ` +
+          'their messages return to the broker when the channel closes',
+      );
+    }
+  }
+
+  private async cancelSubscription(subscription: Subscription): Promise<void> {
+    const { channel, consumerTag } = subscription;
+    if (!channel || !consumerTag) return;
+    subscription.consumerTag = undefined;
+    try {
+      await channel.cancel(consumerTag);
+    } catch (err) {
+      this.logger.debug(
+        `Cancel of consumer on "${subscription.queue}" failed: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  private track(handling: Promise<void>): void {
+    const tracked = handling
+      .catch((err: unknown) => {
+        this.logger.error(
+          'Unhandled error while handling a delivery',
+          err instanceof Error ? err.stack : String(err),
+        );
+      })
+      .finally(() => this.inFlight.delete(tracked));
+    this.inFlight.add(tracked);
+  }
+
   private async handleDelivery(
-    channel: ConfirmChannel,
+    channel: AckChannel,
     queue: string,
     msg: ConsumeMessage,
     policy: RetryPolicy | null,
@@ -355,7 +422,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
   /** Resultado incerto: sem retry; DLQ com motivo, para investigação. */
   private async sendIndeterminateToDlq(
-    channel: ConfirmChannel,
+    channel: AckChannel,
     queue: string,
     msg: ConsumeMessage,
     headers: Record<string, unknown>,
@@ -392,7 +459,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async handleTransientFailure(
-    channel: ConfirmChannel,
+    channel: AckChannel,
     queue: string,
     msg: ConsumeMessage,
     headers: Record<string, unknown>,
@@ -522,13 +589,23 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async onModuleDestroy() {
+  /**
+   * Fecha canais e conexão depois que HTTP e gRPC pararam (o consumo já foi
+   * encerrado por `stopConsuming`). Mensagens sem ack voltam à fila.
+   */
+  async onApplicationShutdown() {
+    if (this.closed) return;
+    this.closed = true;
+    this.consuming = false;
     await Promise.all(
-      this.subscriptionChannels.map((ch) => ch.close().catch(() => undefined)),
+      this.subscriptions.map(({ wrapper }) =>
+        wrapper?.close().catch(() => undefined),
+      ),
     );
-    this.subscriptionChannels.length = 0;
+    this.subscriptions.length = 0;
     await this.opsChannel?.close().catch(() => undefined);
-    await this.channel?.close();
+    this.opsChannel = undefined;
+    await this.channel?.close().catch(() => undefined);
     await this.connection?.close();
   }
 
@@ -617,6 +694,48 @@ function truncate(message: string): string {
   return message.length > MAX_ERROR_HEADER_LENGTH
     ? message.slice(0, MAX_ERROR_HEADER_LENGTH)
     : message;
+}
+
+type Subscription = {
+  queue: string;
+  wrapper?: ChannelWrapper;
+  /** Canal e tag do consumo atual; trocam a cada reconexão. */
+  channel?: ConfirmChannel;
+  consumerTag?: string;
+};
+
+type AckChannel = Pick<ConfirmChannel, 'ack' | 'nack'>;
+
+/**
+ * Um handler que termina depois do prazo do shutdown encontra o canal
+ * fechado: o ack/nack lançaria e viraria unhandled rejection. A mensagem
+ * já voltou à fila com o fechamento do canal.
+ */
+function tolerantAcks(channel: ConfirmChannel, logger: Logger): AckChannel {
+  const guard = (op: string, fn: () => void) => {
+    try {
+      fn();
+    } catch (err) {
+      logger.warn(`${op} skipped: ${(err as Error).message}`);
+    }
+  };
+  return {
+    ack: (...args) => guard('ack', () => channel.ack(...args)),
+    nack: (...args) => guard('nack', () => channel.nack(...args)),
+  };
+}
+
+/** Resolve `true` se `work` terminar antes de `ms`, senão `false`. */
+async function settleBefore(work: Promise<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), Math.max(0, ms));
+  });
+  try {
+    return await Promise.race([work.then(() => true), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function delay(ms: number): Promise<void> {

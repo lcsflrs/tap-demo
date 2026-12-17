@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { KernelPrismaClient } from '../prisma/prisma-delegates';
 import { OutboxStatusValues } from '../prisma/prisma-delegates';
 import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import type { ShutdownCoordinator } from '../shutdown/shutdown-coordinator';
 import { UnroutableMessageError } from '../rabbitmq/unroutable-message.error';
 import { OutboxWorkerService } from './outbox-worker.service';
 
@@ -618,7 +619,7 @@ describe('OutboxWorkerService', () => {
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
-    it('onModuleDestroy aguarda a iteração em curso e devolve os próprios claims', async () => {
+    it('drain aguarda a iteração em curso e devolve os próprios claims', async () => {
       let resolvePublish: () => void = () => undefined;
       const publishPromise = new Promise<void>((r) => {
         resolvePublish = r;
@@ -630,7 +631,7 @@ describe('OutboxWorkerService', () => {
       const inflight = dispatch(worker);
       await new Promise((r) => setTimeout(r, 5));
 
-      const destroyPromise = worker.onModuleDestroy();
+      const destroyPromise = worker.drain();
       let destroyed = false;
       void destroyPromise.then(() => {
         destroyed = true;
@@ -655,7 +656,7 @@ describe('OutboxWorkerService', () => {
       });
     });
 
-    it('onModuleDestroy respeita timeout se drain demorar demais', async () => {
+    it('drain respeita timeout se demorar demais', async () => {
       withEnv({ OUTBOX_SHUTDOWN_DRAIN_MS: '50' });
       const never = new Promise<void>(() => undefined);
       claims(prisma, [claimedRow()]);
@@ -666,13 +667,42 @@ describe('OutboxWorkerService', () => {
       await new Promise((r) => setTimeout(r, 5));
 
       const start = Date.now();
-      await worker.onModuleDestroy();
+      await worker.drain();
       const elapsed = Date.now() - start;
 
       expect(elapsed).toBeGreaterThanOrEqual(45);
       expect(Logger.prototype.warn).toHaveBeenCalledWith(
         expect.stringContaining('Outbox drain timeout'),
       );
+    });
+
+    it('drain respeita o prazo do coordenador quando ele é menor', async () => {
+      withEnv({ OUTBOX_SHUTDOWN_DRAIN_MS: '5000' });
+      claims(prisma, [claimedRow()]);
+      rabbit.publish.mockReturnValueOnce(new Promise<void>(() => undefined));
+      const worker = buildWorker();
+      void dispatch(worker);
+      await new Promise((r) => setTimeout(r, 5));
+
+      const start = Date.now();
+      await worker.drain(Date.now() + 60);
+
+      expect(Date.now() - start).toBeLessThan(1000);
+    });
+
+    it('se registra no coordenador de shutdown ao subir', () => {
+      withEnv({ OUTBOX_WORKER_ENABLED: 'false' });
+      const register = jest.fn();
+      const worker = new OutboxWorkerService(
+        prisma as unknown as KernelPrismaClient,
+        rabbit as unknown as RabbitmqService,
+        { schema: 'orders' },
+        { register } as unknown as ShutdownCoordinator,
+      );
+
+      worker.onApplicationBootstrap();
+
+      expect(register).toHaveBeenCalledWith('outbox', expect.any(Function));
     });
   });
 });

@@ -43,6 +43,7 @@ function statusBadgeClass(status: string): string {
     case "ok":
       return "monitor-badge monitor-badge--ok";
     case "degraded":
+    case "draining":
       return "monitor-badge monitor-badge--degraded";
     case "unreachable":
       return "monitor-badge monitor-badge--down";

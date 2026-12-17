@@ -6,7 +6,10 @@ import {
   Query,
   Resolver,
 } from '@nestjs/graphql';
-import { RabbitmqService } from '@tap/kernel/infrastructure';
+import {
+  RabbitmqService,
+  ShutdownCoordinator,
+} from '@tap/kernel/infrastructure';
 
 @ObjectType('HealthDependency')
 export class HealthDependencyModel {
@@ -27,7 +30,7 @@ export class HealthModel {
 
   @Field({
     description:
-      "'ok' se todas as dependências estão up, 'degraded' caso contrário",
+      "'ok' se todas as dependências estão up, 'degraded' caso contrário, 'draining' durante o shutdown",
   })
   status: string;
 
@@ -52,7 +55,10 @@ export class HealthModel {
 export class HealthResolver {
   private readonly serviceName = 'realtime';
 
-  constructor(private readonly rabbit: RabbitmqService) {}
+  constructor(
+    private readonly rabbit: RabbitmqService,
+    private readonly shutdown: ShutdownCoordinator,
+  ) {}
 
   @Query(() => HealthModel, { description: 'Health check do serviço' })
   async health(): Promise<HealthModel> {
@@ -64,9 +70,11 @@ export class HealthResolver {
       },
     ];
 
-    const status = dependencies.every((d) => d.status === 'up')
-      ? 'ok'
-      : 'degraded';
+    const status = this.shutdown.isDraining()
+      ? 'draining'
+      : dependencies.every((d) => d.status === 'up')
+        ? 'ok'
+        : 'degraded';
 
     return {
       service: this.serviceName,

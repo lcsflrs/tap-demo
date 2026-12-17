@@ -3,6 +3,7 @@ import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import 'dotenv/config';
 import { AppModule } from './app.module';
 import { resolveOrderProtoPath } from '@tap/contracts/proto-path';
+import { enableGracefulShutdown } from '@tap/kernel/infrastructure';
 
 function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
@@ -10,6 +11,7 @@ function isLocalDevOrigin(origin: string): boolean {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  enableGracefulShutdown(app);
 
   const grpcUrl = process.env.ORDER_GRPC_URL ?? '0.0.0.0:50052';
   app.connectMicroservice<MicroserviceOptions>({
@@ -18,6 +20,8 @@ async function bootstrap() {
       package: 'tap.order.v1',
       protoPath: resolveOrderProtoPath(),
       url: grpcUrl,
+      // No shutdown, termina as chamadas em curso em vez de cortá-las.
+      gracefulShutdown: true,
       loader: { keepCase: false, enums: String },
     },
   });

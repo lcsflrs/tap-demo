@@ -45,7 +45,7 @@ Padrão: registrar a implementação concreta como provider e usar `useExisting`
 
 ### `PrismaService`
 
-- `@Injectable()` com ciclo `OnModuleInit`/`OnModuleDestroy`.
+- `@Injectable()` com ciclo `OnModuleInit`/`OnApplicationShutdown` (desconecta só depois de HTTP e gRPC fecharem; ver Shutdown).
 - Usa `@prisma/adapter-pg` (driver adapter). `DATABASE_URL` é obrigatório (carregado via `dotenv/config` no `main.ts`).
 - Expõe `readonly client: PrismaClient`.
 - Queries de leitura podem usar o client fora do `TransactionHost` (ver `OutboxEventTimeline` no kernel, que alimenta `eventTimeline`). Escritas passam pelo `TransactionHost`.
@@ -105,7 +105,7 @@ export class OrderPrismaRepository extends OrderRepository {
 
 ### `OutboxWorkerService`
 
-- `@Injectable()` com `OnApplicationBootstrap` + `OnModuleDestroy`.
+- `@Injectable()` com `OnApplicationBootstrap`; a drenagem no shutdown é registrada no `ShutdownCoordinator` (ver Shutdown).
 - Loop via `setInterval`. Cada ciclo:
   1. **Reaper:** devolve a `PENDING` as linhas `CLAIMED` com `claimedAt` mais velho que `OUTBOX_CLAIM_TIMEOUT_MS` (réplica que morreu). Não conta tentativa.
   2. **Claim:** numa transação curta, `pg_advisory_xact_lock(hashtext('tap-outbox-claim:<schema>'))` serializa as réplicas, e um `UPDATE … WHERE id IN (picked)`, com `picked` numa CTE `MATERIALIZED` com `FOR UPDATE SKIP LOCKED`, marca até `OUTBOX_BATCH_SIZE` linhas `PENDING` como `CLAIMED` com `claimedBy` (UUID da instância) e `claimedAt` (UTC). Uma linha cujo `correlationId` já tem outra `CLAIMED` fica para depois: nenhuma réplica pega a continuação de um fluxo que outra tem em mão. Uma linha devolvida pelo broker (sem fila) fica fora do claim durante o backoff (`claimedAt` numa linha `PENDING` marca o início dele), e as linhas mais novas do mesmo `correlationId` esperam com ela.
@@ -205,5 +205,20 @@ Replay manual a partir da DLQ: [`docs/recipes/replay-da-dlq.md`](../../../docs/r
 
 ## Health & Bootstrap
 
-- `HealthResolver` expõe `Query { health }` com `status` (`ok` | `degraded`), `dependencies` (`rabbitmq`, `postgres`), `uptimeSeconds`, `checkedAt` e `dlqDepth` (profundidade da fila `tap-eda.dlq`, ou `null` se indisponível).
-- `main.ts` configura CORS, carrega `dotenv/config` e escuta na porta do serviço (`PORT`).
+- `HealthResolver` expõe `Query { health }` com `status` (`ok` | `degraded` | `draining` durante o shutdown), `dependencies` (`rabbitmq`, `postgres`), `uptimeSeconds`, `checkedAt` e `dlqDepth` (profundidade da fila `tap-eda.dlq`, ou `null` se indisponível).
+- `main.ts` configura CORS, carrega `dotenv/config`, chama `enableGracefulShutdown(app)` e escuta na porta do serviço (`PORT`).
+
+## Shutdown
+
+`enableGracefulShutdown(app)` (kernel) liga os hooks do Nest para SIGTERM/SIGINT com `useProcessExit`, porque como PID 1 num container o re-envio do sinal pelo Nest seria ignorado. No primeiro sinal, ele marca o `ShutdownCoordinator` como `draining` e arma a saída forçada (`exit(1)`) ao estourar `SHUTDOWN_TIMEOUT_MS` (default `25000`). A ordem é fixa, independente da distância entre módulos:
+
+1. `onModuleDestroy`: timers param (watchdog da saga, poller do realtime). O GraphQL segue respondendo (`stopOnApplicationShutdown: true` no `GraphQLModule`), então o health devolve `draining`.
+2. `beforeApplicationShutdown` → `ShutdownCoordinator`: `RabbitmqService.stopConsuming` cancela os consumers e espera os handlers em voo darem ack/nack; delivery que ainda chega não vai ao handler, fica sem ack e volta à fila quando o canal fecha. Depois roda os drenadores registrados: o outbox para o loop, espera a iteração em curso e devolve os próprios claims. As fases usam o prazo total menos uma reserva para os fechamentos; handler que estoura avisa no log e a mensagem é reentregue (dedupe por `eventId`).
+3. `dispose`: fecha HTTP e gRPC (`gracefulShutdown: true` termina as chamadas em curso). No realtime, `forceCloseConnections` derruba WebSockets abertos.
+4. `onApplicationShutdown`: canais e conexão do RabbitMQ, `$disconnect` do Prisma.
+
+Limites: escritas aceitas por HTTP/gRPC depois do drain do outbox ficam `PENDING` até outra réplica ou o próximo boot publicar. Se o drain do outbox estoura o prazo, os claims voltam a `PENDING` com a publicação ainda em curso, e uma linha já entregue ao broker pode sair de novo. Nos dois casos o at-least-once vale e o consumidor deduplica por `eventId`.
+
+`SHUTDOWN_TIMEOUT_MS` precisa ficar abaixo do prazo que o orquestrador dá antes do SIGKILL (Kubernetes: `terminationGracePeriodSeconds`, 30 s por padrão; `docker stop`: 10 s, ajustável com `--time`). O api-gateway não usa o kernel: liga os hooks e a mesma saída forçada no próprio `main.ts`.
+
+No Windows de desenvolvimento, `nest start --watch`/`bun --watch` podem não repassar o sinal ao processo do serviço, e `process.kill(pid, 'SIGTERM')` encerra sem rodar handler; valide o shutdown em Linux (container ou CI) ou com Ctrl+C no processo direto (`node dist/...`).

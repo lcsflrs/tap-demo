@@ -3,6 +3,7 @@ import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import 'dotenv/config';
 import { resolvePaymentProtoPath } from '@tap/contracts/proto-path';
 import { AppModule } from './app.module';
+import { enableGracefulShutdown } from '@tap/kernel/infrastructure';
 
 function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
@@ -10,6 +11,7 @@ function isLocalDevOrigin(origin: string): boolean {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  enableGracefulShutdown(app);
 
   const grpcUrl = process.env.PAYMENT_GRPC_URL ?? '0.0.0.0:50054';
   app.connectMicroservice<MicroserviceOptions>({
@@ -18,6 +20,8 @@ async function bootstrap() {
       package: 'tap.payment.v1',
       protoPath: resolvePaymentProtoPath(),
       url: grpcUrl,
+      // No shutdown, termina as chamadas em curso em vez de cortá-las.
+      gracefulShutdown: true,
       loader: { keepCase: false, enums: String },
     },
   });

@@ -45,7 +45,9 @@ type Health {
   """Nome canônico do serviço (ex.: 'realtime')"""
   service: String!
 
-  """'ok' se todas as dependências estão up, 'degraded' caso contrário"""
+  """
+  'ok' se todas as dependências estão up, 'degraded' caso contrário, 'draining' durante o shutdown
+  """
   status: String!
 
   """Uptime do processo em segundos"""
@@ -93,7 +95,7 @@ type ServiceHealth {
   service: String!
 
   """
-  'ok' | 'degraded' | 'unreachable' — agregado entre alcance + dependências
+  'ok' | 'degraded' | 'draining' | 'unreachable' — agregado entre alcance + dependências ('draining': serviço em shutdown)
   """
   status: String!
 
