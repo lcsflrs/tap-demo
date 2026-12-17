@@ -34,6 +34,12 @@ services:
     working_dir: /app
     volumes:
       - .:/app
+      # O bun install do container grava links e binários Linux. Sem estes
+      # volumes ele sobrescreveria o node_modules do host (quebra no Windows).
+      # Rode o bun install do host antes: num Linux sem node_modules, o Docker
+      # cria a pasta como root ao montar estes volumes.
+      - migrate_node_modules:/app/node_modules
+      - migrate_webclient_node_modules:/app/repos/webclient/node_modules
     depends_on:
       postgres:
         condition: service_healthy
@@ -41,6 +47,8 @@ services:
       DATABASE_URL_ORDER: postgresql://postgres:postgres@postgres:5432/tap?schema=orders
       DATABASE_URL_PAYMENT: postgresql://postgres:postgres@postgres:5432/tap?schema=payment
       DATABASE_URL_INVENTORY: postgresql://postgres:postgres@postgres:5432/tap?schema=inventory
+      DATABASE_URL_AUTH: postgresql://postgres:postgres@postgres:5432/tap?schema=auth
+      DATABASE_URL_PARTNER: postgresql://postgres:postgres@postgres:5432/tap?schema=partner
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
       POSTGRES_SKIP_WAIT: "true"
@@ -48,3 +56,5 @@ services:
 
 volumes:
   tap_pg_data:
+  migrate_node_modules:
+  migrate_webclient_node_modules:
