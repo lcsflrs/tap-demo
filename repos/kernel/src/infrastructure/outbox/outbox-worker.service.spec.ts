@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import type { KernelPrismaClient } from '../prisma/prisma-delegates';
 import { OutboxStatusValues } from '../prisma/prisma-delegates';
 import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import { UnroutableMessageError } from '../rabbitmq/unroutable-message.error';
 import { OutboxWorkerService } from './outbox-worker.service';
 
 type MockFn = ReturnType<typeof jest.fn>;
@@ -69,6 +70,9 @@ const ENV_KEYS = [
   'OUTBOX_POST_PUBLISH_BACKOFF_MS',
   'OUTBOX_PUBLISH_CONCURRENCY',
   'OUTBOX_CLAIM_TIMEOUT_MS',
+  'OUTBOX_OPTIONAL_ROUTING_KEYS',
+  'OUTBOX_UNROUTABLE_BACKOFF_MS',
+  'OUTBOX_UNROUTABLE_MAX_AGE_MS',
 ] as const;
 
 function withEnv(
@@ -168,6 +172,33 @@ describe('OutboxWorkerService', () => {
       expect(limit).toBe(10);
     });
 
+    it('pula linhas devolvidas ainda dentro do backoff', async () => {
+      withEnv({
+        OUTBOX_UNROUTABLE_BACKOFF_MS: '7000',
+        OUTBOX_UNROUTABLE_MAX_AGE_MS: '90000',
+      });
+      claims(prisma, []);
+
+      await dispatch(buildWorker());
+
+      const [sql, , , backoffMs, maxAgeMs] = claimCalls(prisma)[0] as [
+        string,
+        string,
+        number,
+        number,
+        number,
+      ];
+      expect(sql).toContain('c."claimedAt" IS NULL');
+      // A linha em backoff segura o resto do fluxo (ordem por correlationId).
+      expect(sql).toContain('h.status = \'PENDING\' AND h."claimedAt" >');
+      expect(sql).toContain('(h."createdAt", h.id) < (c."createdAt", c.id)');
+      expect(sql).toContain('AS "wasUnroutable"');
+      expect(sql).toContain("$3::int * interval '1 millisecond'");
+      expect(sql).toContain('AS "unroutableExpired"');
+      expect(backoffMs).toBe(7000);
+      expect(maxAgeMs).toBe(90000);
+    });
+
     it('recusa nome de schema que não é identificador simples', () => {
       expect(() => buildWorker('orders"; DROP TABLE x; --')).toThrow(
         /Invalid Postgres schema/,
@@ -206,9 +237,11 @@ describe('OutboxWorkerService', () => {
 
       await dispatch(buildWorker());
 
-      expect(rabbit.publish).toHaveBeenCalledWith(row.routingKey, {
-        eventId: 'evt-x',
-      });
+      expect(rabbit.publish).toHaveBeenCalledWith(
+        row.routingKey,
+        { eventId: 'evt-x' },
+        { mandatory: true },
+      );
     });
     it('envelope ilegível vira falha daquela linha e não trava o lote', async () => {
       const bad = claimedRow({ envelope: '{not json' });
@@ -221,6 +254,7 @@ describe('OutboxWorkerService', () => {
       expect(rabbit.publish).toHaveBeenCalledWith(
         good.routingKey,
         good.envelope,
+        { mandatory: true },
       );
       const failure = prisma.messageOutbox.updateMany.mock.calls[0][0] as {
         where: { id: string };
@@ -239,7 +273,11 @@ describe('OutboxWorkerService', () => {
 
       await dispatch(buildWorker());
 
-      expect(rabbit.publish).toHaveBeenCalledWith(row.routingKey, row.envelope);
+      expect(rabbit.publish).toHaveBeenCalledWith(
+        row.routingKey,
+        row.envelope,
+        { mandatory: true },
+      );
       expect(prisma.messageOutbox.update).toHaveBeenCalledWith({
         where: { id: row.id },
         data: expect.objectContaining({
@@ -302,6 +340,112 @@ describe('OutboxWorkerService', () => {
       expect(rabbit.publish).toHaveBeenCalledTimes(4);
       expect(maxInFlight).toBe(2);
       expect(flowOverlap).toBe(false);
+    });
+  });
+
+  describe('roteamento obrigatório', () => {
+    it('publica com mandatory por padrão', async () => {
+      const row = claimedRow();
+      claims(prisma, [row]);
+
+      await dispatch(buildWorker());
+
+      expect(rabbit.publish).toHaveBeenCalledWith(
+        row.routingKey,
+        row.envelope,
+        { mandatory: true },
+      );
+    });
+
+    it('routing keys opcionais (exatas ou prefixo .*) saem sem mandatory', async () => {
+      withEnv({
+        OUTBOX_OPTIONAL_ROUTING_KEYS: ' order.completed, operation.*, bar.# ',
+      });
+      const rows = [
+        claimedRow({ routingKey: 'order.completed' }),
+        claimedRow({ routingKey: 'operation.seller-selected' }),
+        claimedRow({ routingKey: 'bar.activated-for-charging' }),
+        claimedRow({ routingKey: 'order.created' }),
+        claimedRow({ routingKey: 'operational.x' }),
+      ];
+      claims(prisma, rows);
+
+      await dispatch(buildWorker());
+
+      const mandatoryByKey = Object.fromEntries(
+        rabbit.publish.mock.calls.map((c) => [c[0], c[2].mandatory]),
+      );
+      expect(mandatoryByKey).toEqual({
+        'order.completed': false,
+        'operation.seller-selected': false,
+        'bar.activated-for-charging': false,
+        'order.created': true,
+        'operational.x': true,
+      });
+    });
+
+    it('mensagem devolvida conta tentativa, marca o backoff e fica PENDING mesmo acima do máximo', async () => {
+      withEnv({ OUTBOX_MAX_ATTEMPTS: '3' });
+      const row = claimedRow({ attempts: 5, unroutableExpired: false });
+      claims(prisma, [row]);
+      rabbit.publish.mockRejectedValueOnce(
+        new UnroutableMessageError(row.routingKey, '312 NO_ROUTE'),
+      );
+      const worker = buildWorker();
+
+      await dispatch(worker);
+
+      // Backoff gravado com o relógio do banco, o mesmo que o claim compara.
+      expect(prisma.messageOutbox.updateMany).not.toHaveBeenCalled();
+      const [sql, id, owner, attempts, lastError] =
+        prisma.$executeRawUnsafe.mock.calls.find((c) =>
+          String(c[0]).includes('"lastError"'),
+        )! as [string, string, string, number, string];
+      expect(sql).toContain("status = 'PENDING'");
+      expect(sql).toContain(
+        `"claimedAt" = (clock_timestamp() AT TIME ZONE 'UTC')`,
+      );
+      expect(sql).toContain(`"claimedBy" = $2`);
+      expect(sql).toContain("status = 'CLAIMED'");
+      expect(id).toBe(row.id);
+      expect(owner).toBe(instanceIdOf(worker));
+      expect(attempts).toBe(6);
+      expect(lastError).toContain('No queue bound');
+    });
+
+    it('avisa (warn) só na primeira devolução da linha, com o eventId', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      const first = claimedRow({ attempts: 3, wasUnroutable: false });
+      const again = claimedRow({ attempts: 4, wasUnroutable: true });
+      claims(prisma, [first, again]);
+      rabbit.publish.mockImplementation(async (rk: string) => {
+        throw new UnroutableMessageError(rk, '312 NO_ROUTE');
+      });
+
+      await dispatch(buildWorker());
+
+      const warned = warn.mock.calls.map((c) => String(c[0]));
+      expect(warned.filter((m) => m.includes(first.id))).toHaveLength(1);
+      expect(
+        warned.some((m) => m.includes(String(first.envelope.eventId))),
+      ).toBe(true);
+      expect(warned.some((m) => m.includes(again.id))).toBe(false);
+    });
+
+    it('mensagem devolvida além da idade máxima vai a FAILED', async () => {
+      const row = claimedRow({ unroutableExpired: true });
+      claims(prisma, [row]);
+      rabbit.publish.mockRejectedValueOnce(
+        new UnroutableMessageError(row.routingKey, '312 NO_ROUTE'),
+      );
+
+      await dispatch(buildWorker());
+
+      const call = prisma.messageOutbox.updateMany.mock.calls[0][0] as {
+        data: { status: string; claimedAt: Date | null };
+      };
+      expect(call.data.status).toBe(OutboxStatusValues.FAILED);
+      expect(call.data.claimedAt).toBeNull();
     });
   });
 

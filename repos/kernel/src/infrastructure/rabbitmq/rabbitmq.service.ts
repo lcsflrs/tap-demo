@@ -10,8 +10,10 @@ import {
   connect,
 } from 'amqp-connection-manager';
 import type { ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
+import { randomUUID } from 'node:crypto';
 import { IndeterminateOutcomeError } from './indeterminate-outcome.error';
 import { PoisonMessageError } from './poison-message.error';
+import { UnroutableMessageError } from './unroutable-message.error';
 import {
   DLQ_NAME,
   DLX_NAME,
@@ -48,6 +50,16 @@ export type SubscribeOptions = {
 const MAX_ERROR_HEADER_LENGTH = 500;
 const DEFAULT_CONSUMER_PREFETCH = 10;
 const RETRY_PUBLISH_FAILURE_BACKOFF_MS = 1000;
+/** Correlaciona um `basic.return` com o `publish` que o originou. */
+const HEADER_PUBLISH_ID = 'x-tap-publish-id';
+
+export type PublishOptions = {
+  /**
+   * Falha (`UnroutableMessageError`) se nenhuma fila estiver ligada à routing
+   * key. Default `false`.
+   */
+  mandatory?: boolean;
+};
 
 @Injectable()
 export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
@@ -57,6 +69,12 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
   private opsChannel?: ChannelWrapper;
   private readonly subscriptionChannels: ChannelWrapper[] = [];
   private connected = false;
+  /**
+   * Devoluções (`basic.return`) por `x-tap-publish-id`. O broker manda o
+   * return antes do ack da mesma mensagem, então quando o confirm resolve a
+   * entrada já está aqui.
+   */
+  private readonly returned = new Map<string, string>();
 
   async onModuleInit() {
     const url = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
@@ -73,6 +91,10 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
 
     this.channel = this.connection.createChannel({
       setup: async (ch: ConfirmChannel) => {
+        // Canal novo: devoluções do canal anterior não valem mais (o wrapper
+        // republica o que ficou pendente com o mesmo publish-id).
+        this.returned.clear();
+        ch.on('return', (msg: ConsumeMessage) => this.onReturned(msg));
         await ch.assertExchange(EXCHANGE_NAME, 'topic', { durable: true });
         await ch.assertExchange(DLX_NAME, 'fanout', { durable: true });
         await ch.assertQueue(DLQ_NAME, { durable: true });
@@ -90,18 +112,57 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     return this.connected;
   }
 
+  /**
+   * Publica persistente no exchange principal. Com `mandatory`, uma mensagem
+   * sem fila ligada lança `UnroutableMessageError` em vez de sumir.
+   */
   async publish(
     routingKey: string,
     message: Record<string, unknown>,
+    publishOptions: PublishOptions = {},
   ): Promise<void> {
-    const options: Options.Publish = { contentType: 'application/json' };
-    await this.channel.publish(
-      EXCHANGE_NAME,
-      routingKey,
-      Buffer.from(JSON.stringify(message)),
-      options,
-    );
+    const publishId = randomUUID();
+    const options: Options.Publish = {
+      contentType: 'application/json',
+      persistent: true,
+      mandatory: publishOptions.mandatory ?? false,
+      messageId:
+        typeof message.eventId === 'string' ? message.eventId : undefined,
+      // AMQP: segundos POSIX.
+      timestamp: Math.floor(Date.now() / 1000),
+      headers: { ...eventIdentityHeaders(message), [HEADER_PUBLISH_ID]: publishId },
+    };
+    try {
+      await this.channel.publish(
+        EXCHANGE_NAME,
+        routingKey,
+        Buffer.from(JSON.stringify(message)),
+        options,
+      );
+      const replyText = this.returned.get(publishId);
+      if (replyText !== undefined) {
+        this.logger.debug(
+          `Message returned by broker [${routingKey}] eventId=${String(message.eventId)}: ${replyText}`,
+        );
+        throw new UnroutableMessageError(routingKey, replyText);
+      }
+    } finally {
+      this.returned.delete(publishId);
+    }
     this.logger.debug(`Published [${routingKey}]`);
+  }
+
+  private onReturned(msg: ConsumeMessage): void {
+    const publishId = msg?.properties?.headers?.[HEADER_PUBLISH_ID];
+    if (typeof publishId !== 'string') return;
+    const fields = msg.fields as unknown as {
+      replyCode?: number;
+      replyText?: string;
+    };
+    this.returned.set(
+      publishId,
+      `${fields.replyCode ?? '?'} ${fields.replyText ?? 'returned'}`,
+    );
   }
 
   /**
@@ -411,7 +472,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     content: Record<string, unknown>,
   ): Promise<void> {
     const headers = {
-      ...existingHeaders,
+      ...withoutPublishId(existingHeaders),
       [HEADER_ATTEMPT]: attempt,
       [HEADER_ORIGIN_QUEUE]: originQueue,
       [HEADER_ORIGINAL_ROUTING_KEY]: originalRoutingKey,
@@ -429,6 +490,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         headers,
         persistent: true,
         contentType: msg.properties.contentType,
+        ...traceProperties(msg),
       },
     );
   }
@@ -444,7 +506,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     reason: 'retries-exhausted' | 'indeterminate' = 'retries-exhausted',
   ): Promise<void> {
     const headers = {
-      ...existingHeaders,
+      ...withoutPublishId(existingHeaders),
       [HEADER_ATTEMPT]: attempts,
       [HEADER_ORIGIN_QUEUE]: originQueue,
       [HEADER_ORIGINAL_ROUTING_KEY]: originalRoutingKey,
@@ -456,6 +518,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       headers,
       persistent: true,
       contentType: msg.properties.contentType,
+      ...traceProperties(msg),
     });
   }
 
@@ -481,8 +544,9 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     this.logger.error(
       `Queue "${queue}" already exists with incompatible arguments ` +
         `(PRECONDITION_FAILED / 406). RabbitMQ refuses to change queue ` +
-        `args in place. Local dev: \`bun run dev:down && bun run dev:up\` ` +
-        `(compose rabbitmq has no volume). Persistent env: stop consumers, ` +
+        `args in place. Local dev: \`docker compose rm -sf rabbitmq\` and ` +
+        `\`docker volume rm <project>_rabbitmq-data\`, then \`bun run dev:up\` ` +
+        `(the broker keeps queues in a volume). Persistent env: stop consumers, ` +
         `\`rabbitmqctl delete_queue ${queue}\` (and any \`tap-eda.retry.*\` ` +
         `queues if args also changed), then restart the service.`,
     );
@@ -501,6 +565,28 @@ function attemptOf(headers: Record<string, unknown>): number {
   const raw = headers[HEADER_ATTEMPT];
   const n = typeof raw === 'number' ? raw : Number(raw);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** messageId e timestamp da publicação original seguem no retry e na DLQ. */
+function traceProperties(
+  msg: ConsumeMessage,
+): Pick<Options.Publish, 'messageId' | 'timestamp'> {
+  const { messageId, timestamp } = msg.properties as {
+    messageId?: string;
+    timestamp?: number;
+  };
+  return {
+    ...(messageId !== undefined ? { messageId } : {}),
+    ...(timestamp !== undefined ? { timestamp } : {}),
+  };
+}
+
+function withoutPublishId(
+  headers: Record<string, unknown>,
+): Record<string, unknown> {
+  const rest = { ...headers };
+  delete rest[HEADER_PUBLISH_ID];
+  return rest;
 }
 
 function eventIdentityHeaders(

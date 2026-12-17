@@ -26,9 +26,14 @@ export {
 export type { DomainEventDelegateName } from './prisma/prisma.tokens';
 export { PrismaProcessedInboundEventRepository } from './processed-inbound/prisma-processed-inbound-event.repository';
 export { RabbitmqModule } from './rabbitmq/rabbitmq.module';
-export { EXCHANGE_NAME, RabbitmqService } from './rabbitmq/rabbitmq.service';
+export {
+  EXCHANGE_NAME,
+  RabbitmqService,
+  type PublishOptions,
+} from './rabbitmq/rabbitmq.service';
 export type { SubscribeOptions } from './rabbitmq/rabbitmq.service';
 export { IndeterminateOutcomeError } from './rabbitmq/indeterminate-outcome.error';
+export { UnroutableMessageError } from './rabbitmq/unroutable-message.error';
 export { PoisonMessageError } from './rabbitmq/poison-message.error';
 export { DLQ_NAME, DLX_NAME } from './rabbitmq/retry-topology';
 export type { RetryPolicyName } from './rabbitmq/retry-topology';

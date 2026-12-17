@@ -28,6 +28,8 @@ type CapturedChannel = {
   consume: MockFn;
   ack: MockFn;
   nack: MockFn;
+  on: MockFn;
+  listeners: Record<string, (msg: unknown) => void>;
 };
 
 type CapturedWrapper = {
@@ -63,7 +65,12 @@ let wrappers: CapturedWrapper[] = [];
 let confirmChannels: CapturedChannel[] = [];
 
 function makeConfirmChannel(): CapturedChannel {
+  const listeners: Record<string, (msg: unknown) => void> = {};
   return {
+    listeners,
+    on: jest.fn((event: string, fn: (msg: unknown) => void) => {
+      listeners[event] = fn;
+    }),
     assertExchange: jest.fn(async () => ({})),
     assertQueue: jest.fn(async () => ({})),
     bindQueue: jest.fn(async () => undefined),
@@ -114,6 +121,7 @@ let RabbitmqService: typeof import('./rabbitmq.service').RabbitmqService;
 let EXCHANGE_NAME: typeof import('./rabbitmq.service').EXCHANGE_NAME;
 let PoisonMessageError: typeof import('./poison-message.error').PoisonMessageError;
 let IndeterminateOutcomeError: typeof import('./indeterminate-outcome.error').IndeterminateOutcomeError;
+let UnroutableMessageError: typeof import('./unroutable-message.error').UnroutableMessageError;
 
 beforeAll(async () => {
   ({ RabbitmqService, EXCHANGE_NAME } = await import('./rabbitmq.service'));
@@ -121,6 +129,7 @@ beforeAll(async () => {
   ({ IndeterminateOutcomeError } = await import(
     './indeterminate-outcome.error'
   ));
+  ({ UnroutableMessageError } = await import('./unroutable-message.error'));
 });
 
 function envelope(overrides: Record<string, unknown> = {}) {
@@ -201,6 +210,126 @@ async function subscribeAndGet(
   };
 }
 
+describe('RabbitmqService publish', () => {
+  beforeEach(() => {
+    wrappers = [];
+    confirmChannels = [];
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  /** Simula o broker devolvendo a mensagem antes do confirm. */
+  function returnOnPublish(publishChannel: CapturedWrapper) {
+    publishChannel.publish.mockImplementation(
+      async (exchange: string, routingKey: string, content: Buffer, options) => {
+        confirmChannels[0].listeners.return({
+          fields: { replyCode: 312, replyText: 'NO_ROUTE', exchange, routingKey },
+          properties: { headers: options.headers },
+          content,
+        });
+        return true;
+      },
+    );
+  }
+
+  it('publica persistente, mandatory, com messageId, timestamp e headers de rastreio', async () => {
+    const { service, publishChannel } = await bootService();
+    const before = Math.floor(Date.now() / 1000);
+
+    await service.publish('payment.approved', envelope(), { mandatory: true });
+
+    const [exchange, routingKey, , options] =
+      publishChannel.publish.mock.calls[0];
+    expect(exchange).toBe(EXCHANGE_NAME);
+    expect(routingKey).toBe('payment.approved');
+    expect(options.persistent).toBe(true);
+    expect(options.mandatory).toBe(true);
+    expect(options.messageId).toBe('evt-1');
+    expect(options.contentType).toBe('application/json');
+    expect(options.timestamp).toBeGreaterThanOrEqual(before);
+    expect(options.timestamp).toBeLessThan(before + 5);
+    expect(options.headers['x-tap-event-id']).toBe('evt-1');
+    expect(options.headers['x-tap-correlation-id']).toBe('corr-1');
+    expect(typeof options.headers['x-tap-publish-id']).toBe('string');
+  });
+
+  it('sem mandatory por padrão e sem messageId quando eventId não é texto', async () => {
+    const { service, publishChannel } = await bootService();
+
+    await service.publish('payment.approved', { eventId: 42 });
+
+    const options = publishChannel.publish.mock.calls[0][3];
+    expect(options.mandatory).toBe(false);
+    expect(options.messageId).toBeUndefined();
+  });
+
+  it('lança UnroutableMessageError quando o broker devolve a mensagem', async () => {
+    const { service, publishChannel } = await bootService();
+    returnOnPublish(publishChannel);
+
+    const error = await service
+      .publish('order.inventory-reservation-requested', envelope(), {
+        mandatory: true,
+      })
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(UnroutableMessageError);
+    expect((error as Error).message).toContain('NO_ROUTE');
+    expect((error as Error).message).toContain(
+      'order.inventory-reservation-requested',
+    );
+  });
+
+  it('a devolução de uma publicação não afeta a seguinte', async () => {
+    const { service, publishChannel } = await bootService();
+    returnOnPublish(publishChannel);
+    await service
+      .publish('a.b', envelope(), { mandatory: true })
+      .catch(() => undefined);
+    publishChannel.publish.mockImplementation(async () => true);
+
+    await expect(
+      service.publish('a.b', envelope(), { mandatory: true }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('não guarda devolução quando o confirm falha, e o setup de um canal novo limpa o resto', async () => {
+    const { service, publishChannel } = await bootService();
+    publishChannel.publish.mockImplementation(
+      async (exchange: string, routingKey: string, content: Buffer, options) => {
+        confirmChannels[0].listeners.return({
+          fields: { replyCode: 312, replyText: 'NO_ROUTE', exchange, routingKey },
+          properties: { headers: options.headers },
+          content,
+        });
+        throw new Error('channel closed');
+      },
+    );
+    await expect(
+      service.publish('a.b', envelope(), { mandatory: true }),
+    ).rejects.toThrow('channel closed');
+    const returned = (service as unknown as { returned: Map<string, unknown> })
+      .returned;
+    expect(returned.size).toBe(0);
+
+    returned.set('stale', {});
+    await publishChannel.setup!(confirmChannels[0]);
+    expect(returned.size).toBe(0);
+  });
+
+  it('ignora devolução sem x-tap-publish-id', async () => {
+    await bootService();
+    expect(() =>
+      confirmChannels[0].listeners.return({
+        fields: { replyCode: 312, replyText: 'NO_ROUTE' },
+        properties: { headers: {} },
+      }),
+    ).not.toThrow();
+  });
+});
+
 describe('RabbitmqService retry / DLQ', () => {
   let envSnap: Record<string, string | undefined>;
 
@@ -252,6 +381,32 @@ describe('RabbitmqService retry / DLQ', () => {
     );
     expect(channel.ack).toHaveBeenCalledWith(msg);
     expect(channel.nack).not.toHaveBeenCalled();
+  });
+
+  it('retry e DLQ preservam messageId e timestamp da mensagem original', async () => {
+    process.env.CONSUMER_RETRY_DELAYS_MS = '10';
+    const { service, publishChannel } = await bootService();
+    const { deliver, handler } = await subscribeAndGet(service);
+    handler.mockImplementation(async () => {
+      throw new Error('down');
+    });
+    const msg = makeMsg(envelope());
+    Object.assign(msg.properties, { messageId: 'evt-1', timestamp: 1797500000 });
+
+    await deliver(msg);
+    const last = makeMsg(envelope(), { [HEADER_ATTEMPT]: 1 });
+    Object.assign(last.properties, {
+      messageId: 'evt-1',
+      timestamp: 1797500001,
+    });
+    await deliver(last);
+
+    const [retry, dlq] = publishChannel.publish.mock.calls.map((c) => c[3]);
+    expect(retry.messageId).toBe('evt-1');
+    expect(retry.timestamp).toBe(1797500000);
+    expect(dlq.persistent).toBe(true);
+    expect(dlq.messageId).toBe('evt-1');
+    expect(dlq.timestamp).toBe(1797500001);
   });
 
   it('escalates x-tap-attempt across retry levels', async () => {

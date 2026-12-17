@@ -108,10 +108,10 @@ export class OrderPrismaRepository extends OrderRepository {
 - `@Injectable()` com `OnApplicationBootstrap` + `OnModuleDestroy`.
 - Loop via `setInterval`. Cada ciclo:
   1. **Reaper:** devolve a `PENDING` as linhas `CLAIMED` com `claimedAt` mais velho que `OUTBOX_CLAIM_TIMEOUT_MS` (réplica que morreu). Não conta tentativa.
-  2. **Claim:** numa transação curta, `pg_advisory_xact_lock(hashtext('tap-outbox-claim:<schema>'))` serializa as réplicas, e um `UPDATE … WHERE id IN (picked)`, com `picked` numa CTE `MATERIALIZED` com `FOR UPDATE SKIP LOCKED`, marca até `OUTBOX_BATCH_SIZE` linhas `PENDING` como `CLAIMED` com `claimedBy` (UUID da instância) e `claimedAt` (UTC). Uma linha cujo `correlationId` já tem outra `CLAIMED` fica para depois: nenhuma réplica pega a continuação de um fluxo que outra tem em mão.
+  2. **Claim:** numa transação curta, `pg_advisory_xact_lock(hashtext('tap-outbox-claim:<schema>'))` serializa as réplicas, e um `UPDATE … WHERE id IN (picked)`, com `picked` numa CTE `MATERIALIZED` com `FOR UPDATE SKIP LOCKED`, marca até `OUTBOX_BATCH_SIZE` linhas `PENDING` como `CLAIMED` com `claimedBy` (UUID da instância) e `claimedAt` (UTC). Uma linha cujo `correlationId` já tem outra `CLAIMED` fica para depois: nenhuma réplica pega a continuação de um fluxo que outra tem em mão. Uma linha devolvida pelo broker (sem fila) fica fora do claim durante o backoff (`claimedAt` numa linha `PENDING` marca o início dele), e as linhas mais novas do mesmo `correlationId` esperam com ela.
   3. **Grupos:** `groupForPublication` junta as linhas do lote por `correlationId` e por `envelope.aggregateId` (união transitiva) e ordena cada grupo por `createdAt`, `id`. A ordem por agregado vale dentro do lote; entre réplicas, só a do `correlationId`.
   4. **Publicação:** até `OUTBOX_PUBLISH_CONCURRENCY` grupos em paralelo; dentro do grupo, em sequência. Se uma linha falha, o grupo para e o resto volta a `PENDING` sem contar tentativa. Se o claim passou de metade de `OUTBOX_CLAIM_TIMEOUT_MS`, o resto também é devolvido, para o reaper de outra réplica não o publicar em paralelo.
-  5. **Fim:** `PUBLISHED` limpa o claim. Falha devolve a `PENDING` (ou `FAILED` ao esgotar) só se a linha ainda for desta instância (`updateMany` com `claimedBy` e `status = CLAIMED`).
+  5. **Fim:** `PUBLISHED` limpa o claim. Falha devolve a `PENDING` (ou `FAILED` ao esgotar) só se a linha ainda for desta instância (filtro por `claimedBy` e `status = CLAIMED`; a devolução sem fila grava por SQL, para marcar o backoff com o relógio do banco).
 - Várias réplicas do mesmo serviço podem rodar o worker ao mesmo tempo (US-13). Linhas `FAILED` só saem por replay manual: [`docs/recipes/replay-outbox-failed.md`](../../../docs/recipes/replay-outbox-failed.md).
 - `OutboxHealth` (exportado pelo `OutboxModule`) alimenta `health.outboxFailed` e `health.outboxStalePending`.
 - Variáveis de ambiente (com defaults):
@@ -124,12 +124,15 @@ export class OrderPrismaRepository extends OrderRepository {
   - `OUTBOX_PUBLISH_CONCURRENCY` (default `8`) — grupos publicados em paralelo por ciclo
   - `OUTBOX_CLAIM_TIMEOUT_MS` (default `60000`) — idade a partir da qual o reaper devolve um claim
   - `OUTBOX_STALE_PENDING_MS` (default `60000`) — limite do `health.outboxStalePending`
+  - `OUTBOX_OPTIONAL_ROUTING_KEYS` (default vazio) — routing keys publicadas sem `mandatory` (CSV; `prefixo.*` ou `prefixo.#` valem como prefixo)
+  - `OUTBOX_UNROUTABLE_BACKOFF_MS` (default `5000`) — intervalo entre tentativas de uma linha devolvida
+  - `OUTBOX_UNROUTABLE_MAX_AGE_MS` (default `600000`) — idade (desde o `createdAt`) a partir da qual uma devolução leva a linha a `FAILED`
 
 ### Semântica at-least-once (crítico)
 
 A lógica de publicação respeita três invariantes:
 
-1. **Falha ao publicar no broker:** incrementa `attempts`, grava `lastError`. Se `attempts >= maxAttempts` → `status = FAILED`. Caso contrário volta a `PENDING`.
+1. **Falha ao publicar no broker:** incrementa `attempts`, grava `lastError`. Se `attempts >= maxAttempts` → `status = FAILED`. Caso contrário volta a `PENDING`. Exceção: mensagem devolvida (sem fila) ignora `maxAttempts`, volta a `PENDING` com backoff e só vai a `FAILED` depois de `OUTBOX_UNROUTABLE_MAX_AGE_MS`.
 2. **Publicou no broker mas falhou ao marcar `PUBLISHED`:** tenta retry inline com backoff (`postPublishBackoffMs`). Se todos falharem, desiste — **sem** incrementar `attempts` (o envio foi bem-sucedido). A linha fica `CLAIMED` até o reaper devolvê-la, depois de `OUTBOX_CLAIM_TIMEOUT_MS`, e então é re-publicada. Consumidor **precisa deduplicar por `eventId`**.
 3. **Shutdown gracioso:** drena a iteração em curso por até `shutdownDrainMs` e devolve a `PENDING` os claims que ainda são desta instância. Se a réplica morrer sem shutdown, o reaper de outra faz isso.
 
@@ -171,7 +174,8 @@ A lógica de publicação respeita três invariantes:
   - **`retryPolicy: false`** (fila efêmera do `realtime`) → `ack` + log; não declara DLX na fila.
 - Dedupe (`PrismaProcessedInboundEventRepository.tryMarkProcessed`): `INSERT … ON CONFLICT DO NOTHING` (`createMany` com `skipDuplicates`). A duplicata devolve `false` sem erro, então o handler ainda pode ler o estado já gravado na mesma transação. Um INSERT que viola a unique abortaria a transação no Postgres.
 - Env: `CONSUMER_RETRY_ENABLED`, `CONSUMER_RETRY_DELAYS_MS` (default `5000,30000,300000`), `CONSUMER_RETRY_DELAYS_MS_FAST` (default `1000,5000,15000`). Tentativas = `delays.length + 1`.
-- Migração de filas: argumentos são imutáveis. Em dev, `bun run dev:down && bun run dev:up` (RabbitMQ sem volume). Em ambiente persistente: parar consumidores, `rabbitmqctl delete_queue <nome>`, subir de novo. O kernel loga mensagem acionável em `PRECONDITION_FAILED` (406).
+- Publicação (`publish`): persistente (`delivery_mode=2`), `messageId = eventId`, `timestamp` em segundos e headers `x-tap-event-id`/`x-tap-event-type`/`x-tap-correlation-id`. Com `mandatory`, uma mensagem que nenhuma fila recebe volta do broker (`basic.return`) e o `publish` lança `UnroutableMessageError`. O outbox worker publica com `mandatory`, exceto as routing keys de `OUTBOX_OPTIONAL_ROUTING_KEYS` (CSV; `prefixo.*` vale como prefixo), que são fatos que só o `realtime` lê. Mensagem devolvida não usa o limite de `OUTBOX_MAX_ATTEMPTS`: conta tentativa, grava o motivo no `lastError` e volta a `PENDING` com backoff (`OUTBOX_UNROUTABLE_BACKOFF_MS`, padrão 5 s, marcado no `claimedAt` da linha `PENDING`, para não ocupar todo lote), até a fila aparecer quando o consumidor sobe. Passada a idade `OUTBOX_UNROUTABLE_MAX_AGE_MS` (padrão 10 min, contada do `createdAt`), a devolução leva a linha a `FAILED`: sem isso o watchdog da saga, que ignora pedidos com comando ainda na outbox, nunca compensaria o pedido. Limite: o `realtime` liga uma fila em `#`; com ele no ar toda mensagem é roteável, e uma fila de consumidor que ainda não existe (primeiro boot de um ambiente novo) não é detectada. Suba os consumidores antes do `realtime` no primeiro boot.
+- Migração de filas: argumentos são imutáveis. Em dev, o RabbitMQ do compose guarda filas num volume: `docker compose rm -sf rabbitmq`, `docker volume rm <projeto>_rabbitmq-data` e `bun run dev:up` (o `db:reset`, com `down -v`, também zera o broker). Em ambiente persistente: parar consumidores, `rabbitmqctl delete_queue <nome>`, subir de novo. O kernel loga mensagem acionável em `PRECONDITION_FAILED` (406).
 
 No `order`, os sete consumers da saga vivem em `application/saga/consumers/`; em `payment` e `inventory`, em `application/<contexto-consumido>/`. Caminho de pagamento (`payment.order.payment-requested`, `order.saga.payment.approved`, `order.saga.payment.failed`) usa `retryPolicy: 'fast'`.
 

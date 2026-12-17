@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "WARNING: db:reset is destructive — it removes the tap_pg_data Docker volume and all local database data."
+echo "WARNING: db:reset is destructive — it removes the tap_pg_data and rabbitmq-data Docker volumes (all local database data and broker queues)."
 echo "Press Ctrl+C within 5 seconds to abort..."
 sleep 5
 

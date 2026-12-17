@@ -18,9 +18,17 @@ services:
 
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
+    # O RabbitMQ guarda os dados por nome do nó (rabbit@<hostname>): sem
+    # hostname fixo, recriar o container começaria um nó vazio.
+    hostname: rabbitmq
     ports:
       - "${RABBITMQ_PORT:-5672}:5672"
       - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    # Filas e mensagens persistentes sobrevivem a restart e recriação.
+    # Reset só do broker: docker compose rm -sf rabbitmq &&
+    # docker volume rm <projeto>_rabbitmq-data (down -v apaga o Postgres junto).
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
@@ -56,5 +64,6 @@ services:
 
 volumes:
   tap_pg_data:
+  rabbitmq-data:
   migrate_node_modules:
   migrate_webclient_node_modules:

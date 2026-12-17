@@ -104,7 +104,7 @@ rabbitmqadmin get queue=tap-eda.dlq count=1 ackmode=ack_requeue_false -f raw_jso
 Argumentos de fila (`x-dead-letter-exchange`, TTL) são imutáveis. Redeclarar
 com args diferentes causa `PRECONDITION_FAILED` (406).
 
-- **Dev (compose sem volume RabbitMQ):** `bun run dev:down && bun run dev:up`.
+- **Dev (o compose guarda o RabbitMQ no volume `rabbitmq-data`):** `docker compose rm -sf rabbitmq`, `docker volume rm <projeto>_rabbitmq-data` e `bun run dev:up`. Isso apaga também a DLQ.
 - **Ambiente persistente:** parar consumidores →
   `rabbitmqctl delete_queue <fila-de-trabalho>` (e `tap-eda.retry.*` se os
   delays mudaram) → subir o serviço (ele redeclara a topologia).
