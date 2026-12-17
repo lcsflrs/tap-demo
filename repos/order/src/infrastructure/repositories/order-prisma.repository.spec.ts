@@ -59,7 +59,11 @@ describe('OrderPrismaRepository.findSagaTimeoutCandidates', () => {
         { sagaStep: 'AWAITING_CONFIRM', sagaStepTimeouts: { gt: 3 } },
         {
           domainEvents: {
-            some: { outboxMessages: { some: { status: 'PENDING' } } },
+            some: {
+              outboxMessages: {
+                some: { status: { in: ['PENDING', 'CLAIMED'] } },
+              },
+            },
           },
         },
       ],
