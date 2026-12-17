@@ -152,6 +152,33 @@ A lógica de publicação respeita três invariantes:
  */
 ```
 
+## Retenção (`RetentionModule`)
+
+Purga em lotes das tabelas de infraestrutura ([ADR-010](../../../docs/adr/ADR-010-retencao-de-tabelas-de-infraestrutura.md)). Cada serviço importa `RetentionModule.forRoot([...fábricas])` com as fábricas dos alvos que tem (a função, sem chamar: a janela é lida da env na criação do provider):
+
+| Serviço | Alvos |
+|---|---|
+| order, payment, inventory | `outboxPublishedRetention`, `processedInboundRetention` |
+| partner | `outboxPublishedRetention` |
+| auth | `emailOtpRetention` (alvo local) |
+
+Cada lote é um `DELETE ... WHERE <pk> IN (SELECT <pk> ... LIMIT n FOR UPDATE SKIP LOCKED)` em autocommit: transação de um statement, sem esperar linhas travadas. A tabela vem qualificada pelo schema do `PrismaModule`. `FAILED` e `PENDING`/`CLAIMED` nunca entram; a contagem de `FAILED`, quando maior que zero, sai num warn a cada execução.
+
+| Env | Default | Efeito |
+|---|---|---|
+| `RETENTION_ENABLED` | `true` | `false`: nenhum timer, nada apagado |
+| `RETENTION_POLL_MS` | `3600000` | intervalo entre execuções |
+| `RETENTION_INITIAL_DELAY_MS` | `60000` | primeira execução depois do boot |
+| `RETENTION_CATCHUP_DELAY_MS` | `60000` | próxima execução quando a anterior bateu o teto de lotes |
+| `RETENTION_BATCH_SIZE` | `1000` | linhas por `DELETE` |
+| `RETENTION_MAX_BATCHES_PER_RUN` | `100` | lotes por alvo por execução |
+| `RETENTION_BATCH_PAUSE_MS` | `200` | pausa entre lotes |
+| `RETENTION_OUTBOX_PUBLISHED_DAYS` | `30` | idade de `PUBLISHED` (por `publishedAt`); limita a `eventTimeline` |
+| `RETENTION_PROCESSED_INBOUND_DAYS` | `14` | janela do dedupe; precisa cobrir retry + replay manual da DLQ |
+| `RETENTION_EMAIL_OTP_DAYS` | `1` | dias depois de `expiresAt` (auth) |
+
+Janelas em dias inválidas (não inteiras ou ≤ 0) caem no default com warn; os demais knobs inválidos caem no default em silêncio. No shutdown o job para entre lotes e espera o lote em curso: pelo drenador `retention` do `ShutdownCoordinator`, ou, sem coordenador (auth), no `beforeApplicationShutdown`, até 5 s. Atrasos acima de 2147483647 ms (limite do `setTimeout`) caem no default.
+
 ## RabbitMQ
 
 ### `RabbitmqService`
