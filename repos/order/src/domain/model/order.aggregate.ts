@@ -11,11 +11,20 @@ import { OrderInventoryConfirmationRequestedEvent } from '../events/order-invent
 import { OrderInventoryReleaseRequestedEvent } from '../events/order-inventory-release-requested.event';
 import { OrderInventoryReservationRequestedEvent } from '../events/order-inventory-reservation-requested.event';
 import { OrderPaymentRequestedEvent } from '../events/order-payment-requested.event';
+import { OrderSagaTimedOutEvent } from '../events/order-saga-timed-out.event';
+import type { OrderSagaTimeoutAction } from '../events/order-saga-timed-out.payload';
 import type { SagaCommandPayload } from '../events/saga-command.payload';
 import { OrderFailurePhase } from './order-failure-phase.enum';
 import { OrderItem } from './order-item.entity';
 import { OrderSagaStep } from './order-saga-step.enum';
 import { OrderStatus } from './order-status.enum';
+
+/**
+ * Prefixo do motivo de falha gravado pelo watchdog. `onInventoryReserved` depende
+ * dele para liberar a reserva que chega depois do timeout: mudar o texto muda
+ * esse comportamento.
+ */
+const SAGA_TIMEOUT_REASON = 'Saga timeout';
 
 export class Order extends AggregateRoot {
   /**
@@ -35,6 +44,8 @@ export class Order extends AggregateRoot {
     private _sagaStep: OrderSagaStep = OrderSagaStep.AWAITING_RESERVE,
     private _failureReason: string | null = null,
     private _failurePhase: OrderFailurePhase | null = null,
+    private _sagaStepChangedAt: Date = new Date(),
+    private _sagaStepTimeouts = 0,
   ) {
     super(id);
   }
@@ -91,6 +102,8 @@ export class Order extends AggregateRoot {
       failureReason?: string | null;
       failurePhase?: OrderFailurePhase | null;
       version?: number;
+      sagaStepChangedAt: Date;
+      sagaStepTimeouts: number;
     },
   ): Order {
     const items = json.items.map((i) => OrderItem.fromJSON(i));
@@ -111,6 +124,8 @@ export class Order extends AggregateRoot {
       json.sagaStep ?? OrderSagaStep.AWAITING_RESERVE,
       json.failureReason ?? null,
       json.failurePhase ?? null,
+      json.sagaStepChangedAt,
+      json.sagaStepTimeouts,
     );
     order._version = json.version ?? 0;
     return order;
@@ -151,11 +166,21 @@ export class Order extends AggregateRoot {
     return this._failurePhase;
   }
 
+  /** Quando o passo atual da saga começou; o watchdog expira a partir daqui. */
+  get sagaStepChangedAt(): Date {
+    return this._sagaStepChangedAt;
+  }
+
+  /** Quantos timeouts o watchdog já tratou no passo atual. */
+  get sagaStepTimeouts(): number {
+    return this._sagaStepTimeouts;
+  }
+
   requestInventoryReservation(): void {
     if (this.isTerminal()) return;
     if (this._sagaStep !== OrderSagaStep.AWAITING_RESERVE) return;
 
-    this._sagaStep = OrderSagaStep.AWAITING_INVENTORY_RESULT;
+    this.moveTo(OrderSagaStep.AWAITING_INVENTORY_RESULT);
     this.apply(
       new OrderInventoryReservationRequestedEvent(
         this.buildSagaCommandPayload(),
@@ -164,10 +189,18 @@ export class Order extends AggregateRoot {
   }
 
   onInventoryReserved(): void {
+    if (this.failedByInventoryTimeout()) {
+      // O inventory reservou depois de o watchdog falhar o pedido: sem esta
+      // liberação a reserva ficaria retida para sempre.
+      this.apply(
+        new OrderInventoryReleaseRequestedEvent(this.buildSagaCommandPayload()),
+      );
+      return;
+    }
     if (this.isTerminal()) return;
     if (this._sagaStep !== OrderSagaStep.AWAITING_INVENTORY_RESULT) return;
 
-    this._sagaStep = OrderSagaStep.AWAITING_PAYMENT;
+    this.moveTo(OrderSagaStep.AWAITING_PAYMENT);
     this.apply(new OrderPaymentRequestedEvent(this.buildSagaCommandPayload()));
   }
 
@@ -182,7 +215,7 @@ export class Order extends AggregateRoot {
     if (this.isTerminal()) return;
     if (this._sagaStep !== OrderSagaStep.AWAITING_PAYMENT) return;
 
-    this._sagaStep = OrderSagaStep.AWAITING_CONFIRM;
+    this.moveTo(OrderSagaStep.AWAITING_CONFIRM);
     this.apply(
       new OrderInventoryConfirmationRequestedEvent(
         this.buildSagaCommandPayload(),
@@ -195,7 +228,7 @@ export class Order extends AggregateRoot {
     if (this._sagaStep !== OrderSagaStep.AWAITING_PAYMENT) return;
 
     this._failureReason = reason;
-    this._sagaStep = OrderSagaStep.AWAITING_RELEASE;
+    this.moveTo(OrderSagaStep.AWAITING_RELEASE);
     this.apply(
       new OrderInventoryReleaseRequestedEvent(this.buildSagaCommandPayload()),
     );
@@ -206,7 +239,7 @@ export class Order extends AggregateRoot {
     if (this._sagaStep !== OrderSagaStep.AWAITING_CONFIRM) return;
 
     this._status = OrderStatus.COMPLETED;
-    this._sagaStep = OrderSagaStep.DONE;
+    this.moveTo(OrderSagaStep.DONE);
     this.apply(
       new OrderCompletedEvent({
         orderId: this.id.toJSON(),
@@ -226,6 +259,127 @@ export class Order extends AggregateRoot {
     this.markFailed(failureReason, OrderFailurePhase.PAYMENT);
   }
 
+  /**
+   * O passo atual ficou sem resposta do participante desde antes de
+   * `expiredBefore`. A decisão é por passo. Pedido terminal, passo que mudou
+   * depois do corte e confirmação já escalada não mudam nada: é isso que torna
+   * o watchdog idempotente, inclusive com varredura velha ou duas réplicas.
+   *
+   * `maxReemits` limita quantas vezes a confirmação e a liberação de estoque
+   * são reemitidas no mesmo passo.
+   */
+  onSagaTimeout(expiredBefore: Date, maxReemits: number): void {
+    if (this.isTerminal()) return;
+    if (this._sagaStepChangedAt >= expiredBefore) return;
+    const step = this._sagaStep;
+
+    switch (step) {
+      case OrderSagaStep.AWAITING_RESERVE:
+      case OrderSagaStep.AWAITING_INVENTORY_RESULT:
+        this.applyTimedOut(step, 'FAILED');
+        this.markFailed(
+          `${SAGA_TIMEOUT_REASON} em ${step}: o inventory não respondeu`,
+          OrderFailurePhase.INVENTORY,
+        );
+        return;
+
+      case OrderSagaStep.AWAITING_PAYMENT:
+        this.applyTimedOut(step, 'COMPENSATION_REQUESTED');
+        this._failureReason = `${SAGA_TIMEOUT_REASON} em ${step}: o payment não respondeu`;
+        this.moveTo(OrderSagaStep.AWAITING_RELEASE);
+        this.apply(
+          new OrderInventoryReleaseRequestedEvent(
+            this.buildSagaCommandPayload(),
+          ),
+        );
+        return;
+
+      case OrderSagaStep.AWAITING_CONFIRM:
+        if (this._sagaStepTimeouts < maxReemits) {
+          this.reemit(
+            step,
+            'CONFIRMATION_REEMITTED',
+            new OrderInventoryConfirmationRequestedEvent(
+              this.buildSagaCommandPayload(),
+            ),
+          );
+          return;
+        }
+        if (this._sagaStepTimeouts === maxReemits) {
+          // Sem estorno no domínio: o pedido para aqui e o evento sinaliza.
+          this._sagaStepTimeouts += 1;
+          this.applyTimedOut(step, 'ESCALATED', this._sagaStepTimeouts);
+          this.moveTo(step);
+        }
+        return;
+
+      case OrderSagaStep.AWAITING_RELEASE: {
+        if (this._sagaStepTimeouts < maxReemits) {
+          this.reemit(
+            step,
+            'RELEASE_REEMITTED',
+            new OrderInventoryReleaseRequestedEvent(
+              this.buildSagaCommandPayload(),
+            ),
+          );
+          return;
+        }
+        this.applyTimedOut(step, 'FAILED');
+        const cause = this._failureReason ?? 'Pagamento recusado';
+        this.markFailed(
+          `${SAGA_TIMEOUT_REASON} em ${step}: liberação de estoque não confirmada (${cause})`,
+          OrderFailurePhase.PAYMENT,
+        );
+        return;
+      }
+
+      default:
+        return;
+    }
+  }
+
+  private reemit(
+    step: OrderSagaStep,
+    action: OrderSagaTimeoutAction,
+    command: DomainEvent,
+  ): void {
+    this._sagaStepTimeouts += 1;
+    this.applyTimedOut(step, action, this._sagaStepTimeouts);
+    this.moveTo(step);
+    this.apply(command);
+  }
+
+  private applyTimedOut(
+    step: OrderSagaStep,
+    action: OrderSagaTimeoutAction,
+    attempt: number | null = null,
+  ): void {
+    this.apply(
+      new OrderSagaTimedOutEvent({
+        orderId: this.id.toJSON(),
+        sagaStep: step,
+        action,
+        attempt,
+        timedOutAt: new Date().toISOString(),
+      }),
+    );
+  }
+
+  /** Troca o passo e renova o relógio; o contador de timeouts é por passo. */
+  private moveTo(step: OrderSagaStep): void {
+    if (step !== this._sagaStep) this._sagaStepTimeouts = 0;
+    this._sagaStep = step;
+    this._sagaStepChangedAt = new Date();
+  }
+
+  private failedByInventoryTimeout(): boolean {
+    return (
+      this._status === OrderStatus.FAILED &&
+      this._failurePhase === OrderFailurePhase.INVENTORY &&
+      (this._failureReason?.startsWith(SAGA_TIMEOUT_REASON) ?? false)
+    );
+  }
+
   private isTerminal(): boolean {
     return (
       this._sagaStep === OrderSagaStep.DONE ||
@@ -236,7 +390,7 @@ export class Order extends AggregateRoot {
 
   private markFailed(reason: string, phase: OrderFailurePhase): void {
     this._status = OrderStatus.FAILED;
-    this._sagaStep = OrderSagaStep.DONE;
+    this.moveTo(OrderSagaStep.DONE);
     this._failureReason = reason;
     this._failurePhase = phase;
     this.apply(
@@ -293,6 +447,8 @@ export class Order extends AggregateRoot {
       sagaStep: this._sagaStep,
       failureReason: this._failureReason,
       failurePhase: this._failurePhase,
+      sagaStepChangedAt: this._sagaStepChangedAt,
+      sagaStepTimeouts: this._sagaStepTimeouts,
     };
   }
 }

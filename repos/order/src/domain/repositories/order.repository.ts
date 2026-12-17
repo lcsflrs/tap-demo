@@ -27,6 +27,12 @@ export class OrderConcurrencyError extends Error {
   }
 }
 
+/** Pedido cujo passo da saga expirou, com o correlationId do fluxo. */
+export type SagaTimeoutCandidate = {
+  orderId: string;
+  correlationId: string | null;
+};
+
 export abstract class OrderRepository {
   abstract save(
     order: Order,
@@ -35,6 +41,16 @@ export abstract class OrderRepository {
   /** Grava só se a versão persistida ainda for `order.version`; senão lança `OrderConcurrencyError`. */
   abstract update(order: Order): Promise<void>;
   abstract findById(id: Id): Promise<Order | null>;
+  /**
+   * Pedidos não-terminais cujo passo começou antes de `cutoff`, mais antigos
+   * primeiro. Exclui `AWAITING_CONFIRM` já escalado e pedidos com mensagem
+   * ainda `PENDING` na outbox (broker fora não é participante calado).
+   */
+  abstract findSagaTimeoutCandidates(
+    cutoff: Date,
+    limit: number,
+    maxReemits: number,
+  ): Promise<SagaTimeoutCandidate[]>;
   abstract findByIdempotencyKey(
     customerId: string,
     idempotencyKey: string,

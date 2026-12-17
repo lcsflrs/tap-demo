@@ -6,6 +6,7 @@ const EVENT_LABELS: Record<string, string> = {
   "order.inventory-release-requested": "Saga: liberar estoque (compensação)",
   "order.completed": "Pedido concluído",
   "order.failed": "Pedido falhou",
+  "order.saga-timed-out": "Saga: passo expirou (watchdog)",
   "inventory.reserved": "Estoque reservado",
   "inventory.failed": "Falha na reserva",
   "inventory.confirmed": "Estoque confirmado",
@@ -22,6 +23,7 @@ const EVENT_COLORS: Record<string, string> = {
   "payment.failed": "monitor-event-type--error",
   "inventory.released": "monitor-event-type--warn",
   "order.inventory-release-requested": "monitor-event-type--warn",
+  "order.saga-timed-out": "monitor-event-type--warn",
 };
 
 export function eventLabel(eventType: string): string {

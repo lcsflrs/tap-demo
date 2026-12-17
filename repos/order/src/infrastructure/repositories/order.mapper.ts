@@ -30,6 +30,8 @@ export class OrderMapper {
       sagaStep: json.sagaStep as PrismaOrderSagaStep,
       failureReason: json.failureReason,
       failurePhase: json.failurePhase as PrismaOrderFailurePhase | null,
+      sagaStepChangedAt: json.sagaStepChangedAt,
+      sagaStepTimeouts: json.sagaStepTimeouts,
       items: {
         create: json.items.map((item) => ({
           productId: item.productId,
@@ -51,6 +53,8 @@ export class OrderMapper {
       sagaStep: json.sagaStep as PrismaOrderSagaStep,
       failureReason: json.failureReason,
       failurePhase: json.failurePhase as PrismaOrderFailurePhase | null,
+      sagaStepChangedAt: json.sagaStepChangedAt,
+      sagaStepTimeouts: json.sagaStepTimeouts,
     };
   }
 
@@ -73,6 +77,8 @@ export class OrderMapper {
       failureReason: row.failureReason,
       failurePhase: row.failurePhase as OrderFailurePhase | null,
       version: row.version,
+      sagaStepChangedAt: row.sagaStepChangedAt,
+      sagaStepTimeouts: row.sagaStepTimeouts,
     });
   }
 }

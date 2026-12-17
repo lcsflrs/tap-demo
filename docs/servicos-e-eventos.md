@@ -162,6 +162,7 @@ filtrar por `eventId` se necessário.
 | `order.inventory-release-requested` | Comando de compensação | Pagamento falhou → libera estoque |
 | `order.completed` | Fato terminal | Saga concluída com sucesso |
 | `order.failed` | Fato terminal | Saga falhou (inventory ou após compensação) |
+| `order.saga-timed-out` | Fato | O watchdog expirou o passo da saga (`action`: `FAILED`, `COMPENSATION_REQUESTED`, `CONFIRMATION_REEMITTED`, `RELEASE_REEMITTED`, `ESCALATED`) |
 
 ### Eventos emitidos pelo `payment`
 
@@ -228,6 +229,40 @@ reage aos fatos e avança ou compensa.
 |-------|--------|
 | `INVENTORY` | Falha na reserva de estoque |
 | `PAYMENT` | Falha de pagamento (após compensação de estoque) |
+
+### Timeout da saga (watchdog)
+
+O `SagaWatchdogService` do `order` varre a cada `SAGA_WATCHDOG_POLL_MS` (30 s)
+os pedidos `PROCESSING` cujo passo começou há mais de `SAGA_TIMEOUT_MS`
+(default 10 min, acima da janela de retry dos consumers: 5 s + 30 s + 300 s).
+Pedidos com comando ainda `PENDING` na outbox ficam de fora: broker fora não é
+participante calado. Cada pedido vencido vira um `TimeoutOrderSagaCommand`
+transacional; o motivo de falha começa com `Saga timeout`.
+
+| Passo vencido | O que o watchdog faz |
+|---------------|----------------------|
+| `AWAITING_RESERVE`, `AWAITING_INVENTORY_RESULT` | `FAILED`, fase `INVENTORY`, sem compensação |
+| `AWAITING_PAYMENT` | Compensa como em `payment.failed`: emite `order.inventory-release-requested` e vai para `AWAITING_RELEASE` |
+| `AWAITING_CONFIRM` | Reemite `order.inventory-confirmation-requested` até `SAGA_TIMEOUT_MAX_REEMITS` vezes; depois emite `ESCALATED` uma vez e para (sem estorno) |
+| `AWAITING_RELEASE` | Reemite `order.inventory-release-requested` até o limite; depois `FAILED`, fase `PAYMENT`, motivo "liberação de estoque não confirmada" |
+
+Cada ação emite antes `order.saga-timed-out`. O agregado ignora pedido terminal
+e pedido cujo passo mudou depois do corte da varredura, por isso o watchdog é
+idempotente mesmo com duas réplicas; a versão otimista cobre o resto. Evento
+real que chega depois do timeout é absorvido pelas guardas de `sagaStep`, exceto
+o `inventory.reserved` descrito a seguir.
+
+Se o `inventory.reserved` chegar depois de o watchdog falhar o pedido em
+`AWAITING_INVENTORY_RESULT` (inventory fora por mais que o timeout), o `order`
+emite `order.inventory-release-requested` ao absorvê-lo, para não reter a reserva.
+
+Riscos aceitos: toda queda do `payment` maior que `SAGA_TIMEOUT_MS` cobra os
+pedidos que estavam em `AWAITING_PAYMENT`. O watchdog compensa o estoque, o
+`payment` volta, consome o `order.payment-requested` da fila durável e aprova, e
+o pedido `FAILED` absorve o `payment.approved` (não há estorno). Um
+`inventory.reserved` perdido (não atrasado) em `AWAITING_INVENTORY_RESULT` retém
+a reserva. Uma confirmação escalada fica `PROCESSING` até ação manual. Com os
+defaults, `AWAITING_RELEASE` só vira `FAILED` depois de 4 timeouts (40 min).
 
 ### Diagrama — happy path
 
@@ -327,6 +362,7 @@ order.inventory-released-saga.consumer
 | `inventory.released` | inventory | order (saga: `MarkOrderFailed`), realtime |
 | `order.completed` | order | realtime |
 | `order.failed` | order | realtime |
+| `order.saga-timed-out` | order | realtime |
 | `operation.*`, `bar.*` (declarados) | partner | nenhum — ainda não publicados |
 
 Cada consumidor de domínio usa uma **fila durável** com binding na routing key
@@ -344,7 +380,8 @@ repos/order/src/application/
   order/commands/create-order.handler.ts     ← entrada GraphQL
   saga/
     consumers/                               ← 7 consumers (fino: parse → commandBus)
-    commands/                                ← 7 handlers de saga
+    commands/                                ← 8 handlers de saga (inclui o timeout)
+    watchdog/saga-watchdog.service.ts        ← varredura de passos vencidos
     inbound-dedupe.ts                        ← dedupe por eventId
 
 repos/kernel/src/application/@shared/
@@ -435,7 +472,7 @@ Parcelas do pedido: entre 1 e 3 (`Order.create` valida).
 | Entrega de eventos | At-least-once (outbox + retry do worker) |
 | Ordenação | Garantida por agregado dentro da transação; **não** garantida entre routing keys |
 | Isolamento de dados | Cada serviço tem schema PG próprio (`?schema=orders`, `payment`, `inventory`) |
-| Saga | Orquestração centralizada no `order`; compensação apenas para falha de pagamento |
+| Saga | Orquestração centralizada no `order`; compensação para falha ou timeout de pagamento; watchdog expira passos sem resposta |
 | Realtime | Single-instance (PubSub em memória); multi-instância exigiria Redis/Kafka |
 
 ---

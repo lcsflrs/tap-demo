@@ -8,6 +8,7 @@ import {
   OrderConcurrencyError,
   OrderCreationMeta,
   OrderRepository,
+  SagaTimeoutCandidate,
 } from 'src/domain/repositories/order.repository';
 import { OrderMapper } from './order.mapper';
 
@@ -64,6 +65,54 @@ export class OrderPrismaRepository extends OrderRepository {
       correlationId: row.correlationId,
       requestHash: row.requestHash,
     };
+  }
+
+  async findSagaTimeoutCandidates(
+    cutoff: Date,
+    limit: number,
+    maxReemits: number,
+  ): Promise<SagaTimeoutCandidate[]> {
+    const rows = await this.txHost.tx.order.findMany({
+      where: {
+        status: 'PROCESSING',
+        sagaStep: { not: 'DONE' },
+        sagaStepChangedAt: { lt: cutoff },
+        NOT: [
+          // Confirmação já escalada: o watchdog não tem mais o que fazer.
+          {
+            sagaStep: 'AWAITING_CONFIRM',
+            sagaStepTimeouts: { gt: maxReemits },
+          },
+          // Comando ainda na outbox: o participante nem recebeu o pedido.
+          {
+            domainEvents: {
+              some: { outboxMessages: { some: { status: 'PENDING' } } },
+            },
+          },
+        ],
+      },
+      orderBy: { sagaStepChangedAt: 'asc' },
+      take: limit,
+      select: {
+        id: true,
+        correlationId: true,
+        domainEvents: {
+          orderBy: { occurredAt: 'asc' },
+          take: 1,
+          select: {
+            outboxMessages: { take: 1, select: { correlationId: true } },
+          },
+        },
+      },
+    });
+    return rows.map((row) => ({
+      orderId: row.id,
+      // Pedidos anteriores à coluna correlationId: o fluxo está na outbox.
+      correlationId:
+        row.correlationId ??
+        row.domainEvents[0]?.outboxMessages[0]?.correlationId ??
+        null,
+    }));
   }
 
   async findById(id: Id): Promise<Order | null> {
