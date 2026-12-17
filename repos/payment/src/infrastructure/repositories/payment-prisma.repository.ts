@@ -29,6 +29,11 @@ export class PaymentPrismaRepository extends PaymentRepository {
     return { updatedAt: updated.updatedAt };
   }
 
+  async lockForOrder(orderId: Id): Promise<void> {
+    await this.txHost.tx.$queryRaw`
+      SELECT pg_advisory_xact_lock(hashtext(${`payment-order:${orderId.toJSON()}`}))::text AS locked`;
+  }
+
   async findByOrderId(orderId: Id): Promise<Payment | null> {
     const row = await this.txHost.tx.payment.findUnique({
       where: { orderId: orderId.toJSON() },

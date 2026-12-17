@@ -166,8 +166,10 @@ A lógica de publicação respeita três invariantes:
 - Mensagens sempre JSON (`Buffer.from(JSON.stringify(...))`, `contentType: application/json`).
 - Classificação de falha no consumo:
   - **Poison** (`PoisonMessageError` ou JSON inválido) → `nack(requeue=false)` → DLQ via DLX da fila. Sem retry.
+  - **Resultado incerto** (`IndeterminateOutcomeError`: o efeito externo pode ter acontecido, ex.: timeout depois de enviar ao gateway) → publica na DLX com `x-tap-dlq-reason: indeterminate` e `ack`. Sem retry: re-tentar às cegas pode repetir o efeito. Se a publicação na DLX falhar, `nack(requeue=false)` (DLX da fila, sem o header de motivo). Em fila com `retryPolicy: false` cai no `ack` + log, como qualquer erro.
   - **Transitório** (qualquer outra exceção) → republica na fila de retry do nível, `ack` da original. Header `x-tap-attempt` conta tentativas. Esgotado o limite → publica na DLX com `x-tap-dlq-reason: retries-exhausted` e `ack`.
   - **`retryPolicy: false`** (fila efêmera do `realtime`) → `ack` + log; não declara DLX na fila.
+- Dedupe (`PrismaProcessedInboundEventRepository.tryMarkProcessed`): `INSERT … ON CONFLICT DO NOTHING` (`createMany` com `skipDuplicates`). A duplicata devolve `false` sem erro, então o handler ainda pode ler o estado já gravado na mesma transação. Um INSERT que viola a unique abortaria a transação no Postgres.
 - Env: `CONSUMER_RETRY_ENABLED`, `CONSUMER_RETRY_DELAYS_MS` (default `5000,30000,300000`), `CONSUMER_RETRY_DELAYS_MS_FAST` (default `1000,5000,15000`). Tentativas = `delays.length + 1`.
 - Migração de filas: argumentos são imutáveis. Em dev, `bun run dev:down && bun run dev:up` (RabbitMQ sem volume). Em ambiente persistente: parar consumidores, `rabbitmqctl delete_queue <nome>`, subir de novo. O kernel loga mensagem acionável em `PRECONDITION_FAILED` (406).
 

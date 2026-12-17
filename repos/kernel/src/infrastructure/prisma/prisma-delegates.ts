@@ -102,9 +102,10 @@ export type KernelRawClient = {
 };
 
 export type ProcessedInboundEventDelegate = {
-  create: (args: {
-    data: { eventId: string; eventType: string };
-  }) => Promise<unknown>;
+  createMany: (args: {
+    data: { eventId: string; eventType: string }[];
+    skipDuplicates: true;
+  }) => Promise<{ count: number }>;
 };
 
 export type KernelPrismaTransaction = {

@@ -10,7 +10,7 @@ O sistema usa RabbitMQ com exchange topic `tap-eda.events`. Mensageria assíncro
 
 **Publicação:** Transactional Outbox — handler grava no event store e na `MessageOutbox` na mesma transação Prisma; `OutboxWorkerService` é o único que publica no broker.
 
-**Consumo:** at-least-once do broker + dedupe por `eventId` via tabela `ProcessedInboundEvent`, gravada na **mesma transação** do handler de domínio. O kernel implementa a cadeia de retry com backoff e DLQ terminal (`tap-eda.dlq`): erro transitório republica numa fila de retry por nível e volta à fila de origem; poison (`PoisonMessageError` / JSON inválido) vai direto para a DLQ. Isso torna a garantia at-least-once verdadeira também na última milha — antes, `nack(requeue=false)` sem DLX descartava o evento.
+**Consumo:** at-least-once do broker + dedupe por `eventId` via tabela `ProcessedInboundEvent`, gravada na **mesma transação** do handler de domínio. O kernel implementa a cadeia de retry com backoff e DLQ terminal (`tap-eda.dlq`): erro transitório republica numa fila de retry por nível e volta à fila de origem; poison (`PoisonMessageError` / JSON inválido) vai direto para a DLQ; resultado incerto (`IndeterminateOutcomeError`, US-20) também, com `x-tap-dlq-reason: indeterminate`, porque re-tentar às cegas pode repetir um efeito externo. O dedupe usa `ON CONFLICT DO NOTHING`, para que a duplicata não aborte a transação. Isso torna a garantia at-least-once verdadeira também na última milha — antes, `nack(requeue=false)` sem DLX descartava o evento.
 
 O `eventId` é reutilizado em todo o caminho: `DomainEvent` → event store → `MessageOutbox.envelope.eventId` → mensagem no broker → header `x-tap-event-id` na republicação/DLQ.
 

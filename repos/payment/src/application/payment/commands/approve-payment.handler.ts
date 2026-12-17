@@ -1,13 +1,20 @@
 import { Transactional } from '@nestjs-cls/transactional';
 import { CommandHandler, ICommand, ICommandHandler } from '@nestjs/cqrs';
-import { randomUUID } from 'node:crypto';
-import { Cents } from '@tap/kernel/domain';
-import { Id } from '@tap/kernel/domain';
-import { ORDER_PAYMENT_REQUESTED_ROUTING_KEY } from 'src/domain/events/routing-keys';
-import { Payment } from 'src/domain/model/payment.aggregate';
-import { ProcessedInboundEventRepository } from '@tap/kernel/domain';
-import { PaymentRepository } from 'src/domain/repositories/payment.repository';
+import { Cents, Id, ProcessedInboundEventRepository } from '@tap/kernel/domain';
 import { DomainEventPublisher } from '@tap/kernel/application';
+import { IndeterminateOutcomeError } from '@tap/kernel/infrastructure';
+import { ORDER_PAYMENT_REQUESTED_ROUTING_KEY } from 'src/domain/events/routing-keys';
+import {
+  deterministicPaymentId,
+  paymentIdempotencyKey,
+} from 'src/domain/model/payment-identity';
+import { Payment } from 'src/domain/model/payment.aggregate';
+import {
+  GatewayDecision,
+  GatewayTimeoutError,
+  PaymentGateway,
+} from 'src/domain/repositories/payment.gateway';
+import { PaymentRepository } from 'src/domain/repositories/payment.repository';
 
 const PRODUCER = 'payment-service';
 
@@ -18,8 +25,8 @@ export interface ApprovePaymentResult {
 }
 
 /**
- * Comando emitido pelo consumer de `order.payment-requested`. Aprova o pagamento
- * e emite `payment.approved` (ou `payment.failed`) via outbox.
+ * Comando emitido pelo consumer de `order.payment-requested`. Autoriza no
+ * gateway e emite `payment.approved` (ou `payment.failed`) via outbox.
  */
 export class ApprovePaymentCommand implements ICommand {
   constructor(
@@ -32,6 +39,12 @@ export class ApprovePaymentCommand implements ICommand {
   ) {}
 }
 
+/**
+ * Idempotente em três camadas: o lock e o `Payment` por pedido evitam um
+ * segundo pagamento; a chave do pedido no gateway evita uma segunda cobrança;
+ * `getStatus` antes de `authorize` faz um retry depois de um crash convergir
+ * para a decisão que o gateway já tomou.
+ */
 @CommandHandler(ApprovePaymentCommand)
 export class ApprovePaymentHandler implements ICommandHandler<
   ApprovePaymentCommand,
@@ -41,19 +54,21 @@ export class ApprovePaymentHandler implements ICommandHandler<
     private readonly paymentRepository: PaymentRepository,
     private readonly domainEventPublisher: DomainEventPublisher,
     private readonly processedInbound: ProcessedInboundEventRepository,
+    private readonly gateway: PaymentGateway,
   ) {}
 
   @Transactional()
   async execute(command: ApprovePaymentCommand): Promise<ApprovePaymentResult> {
+    const orderId = new Id(command.orderId);
+    await this.paymentRepository.lockForOrder(orderId);
+
     if (command.inboundEventId) {
       const isNew = await this.processedInbound.tryMarkProcessed(
         command.inboundEventId,
         ORDER_PAYMENT_REQUESTED_ROUTING_KEY,
       );
       if (!isNew) {
-        const existing = await this.paymentRepository.findByOrderId(
-          new Id(command.orderId),
-        );
+        const existing = await this.paymentRepository.findByOrderId(orderId);
         return {
           paymentId: existing?.id.toJSON() ?? '',
           status: existing?.status ?? 'APPROVED',
@@ -62,7 +77,6 @@ export class ApprovePaymentHandler implements ICommandHandler<
       }
     }
 
-    const orderId = new Id(command.orderId);
     const existing = await this.paymentRepository.findByOrderId(orderId);
     if (existing) {
       return {
@@ -72,24 +86,30 @@ export class ApprovePaymentHandler implements ICommandHandler<
       };
     }
 
-    const paymentId = new Id(randomUUID());
+    const idempotencyKey = paymentIdempotencyKey(orderId);
+    const paymentId = deterministicPaymentId(idempotencyKey);
     const totalInCents = Cents.create(command.totalInCents);
+    const decision = await this.decide(
+      idempotencyKey,
+      totalInCents,
+      command.installments,
+    );
 
-    const approved = Math.random() < 0.8;
-    const payment = approved
-      ? Payment.approveForOrder(
-          paymentId,
-          orderId,
-          totalInCents,
-          command.installments,
-        )
-      : Payment.failForOrder(
-          paymentId,
-          orderId,
-          totalInCents,
-          command.installments,
-          'Payment declined by the gateway (simulated)',
-        );
+    const payment =
+      decision.status === 'APPROVED'
+        ? Payment.approveForOrder(
+            paymentId,
+            orderId,
+            totalInCents,
+            command.installments,
+          )
+        : Payment.failForOrder(
+            paymentId,
+            orderId,
+            totalInCents,
+            command.installments,
+            decision.reason,
+          );
 
     await this.paymentRepository.save(payment);
 
@@ -107,5 +127,30 @@ export class ApprovePaymentHandler implements ICommandHandler<
       status: payment.status,
       correlationId,
     };
+  }
+
+  /** Verify-before-act: só autoriza se o gateway ainda não decidiu. */
+  private async decide(
+    idempotencyKey: string,
+    amount: Cents,
+    installments: number,
+  ): Promise<GatewayDecision> {
+    const status = await this.gateway.getStatus(idempotencyKey);
+    if (status.status !== 'UNKNOWN') return status;
+    try {
+      return await this.gateway.authorize({
+        idempotencyKey,
+        amount,
+        installments,
+      });
+    } catch (err: unknown) {
+      if (err instanceof GatewayTimeoutError) {
+        throw new IndeterminateOutcomeError(
+          `Payment authorization for ${idempotencyKey} has an unknown outcome: ${err.message}`,
+          err,
+        );
+      }
+      throw err;
+    }
   }
 }

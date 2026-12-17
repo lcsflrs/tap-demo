@@ -168,8 +168,10 @@ filtrar por `eventId` se necessário.
 
 | Routing key | Tipo | Quando |
 |-------------|------|--------|
-| `payment.approved` | Fato | Pagamento simulado com sucesso (~80%) |
-| `payment.failed` | Fato | Pagamento simulado recusado (~20%) |
+| `payment.approved` | Fato | Gateway aprovou (simulador: ~80%, estável por pedido) |
+| `payment.failed` | Fato | Gateway recusou (simulador: ~20%, estável por pedido) |
+
+O `payment` autoriza pela porta `PaymentGateway` (hoje o `FakePaymentGateway`, configurado por `FAKE_GATEWAY_*`). A chave de idempotência é `order-payment:<orderId>` e o `paymentId` é um UUID v5 dela, então reentregas e retries chegam ao mesmo pagamento. O handler trava o pedido (`pg_advisory_xact_lock`), consulta `getStatus` antes de `authorize` e só autoriza se o gateway ainda não decidiu. Timeout depois de enviar vira `IndeterminateOutcomeError` e a mensagem vai para a DLQ com `x-tap-dlq-reason: indeterminate`, sem retry; o que fazer antes do replay está em [`replay-da-dlq.md`](./recipes/replay-da-dlq.md). Gateway indisponível antes de enviar segue o retry `fast`.
 
 ### Eventos emitidos pelo `inventory`
 

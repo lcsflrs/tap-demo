@@ -5,4 +5,9 @@ export abstract class PaymentRepository {
   abstract save(payment: Payment): Promise<{ createdAt: Date }>;
   abstract update(payment: Payment): Promise<{ updatedAt: Date }>;
   abstract findByOrderId(orderId: Id): Promise<Payment | null>;
+  /**
+   * Serializa, até o fim da transação, quem processa o pagamento do pedido:
+   * duas entregas simultâneas não autorizam nem gravam em paralelo.
+   */
+  abstract lockForOrder(orderId: Id): Promise<void>;
 }

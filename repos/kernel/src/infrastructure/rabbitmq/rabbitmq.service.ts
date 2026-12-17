@@ -10,6 +10,7 @@ import {
   connect,
 } from 'amqp-connection-manager';
 import type { ConfirmChannel, ConsumeMessage, Options } from 'amqplib';
+import { IndeterminateOutcomeError } from './indeterminate-outcome.error';
 import { PoisonMessageError } from './poison-message.error';
 import {
   DLQ_NAME,
@@ -266,6 +267,18 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         channel.nack(msg, false, false);
         return;
       }
+      if (err instanceof IndeterminateOutcomeError) {
+        await this.sendIndeterminateToDlq(
+          channel,
+          queue,
+          msg,
+          headers,
+          originalRoutingKey,
+          err,
+          content,
+        );
+        return;
+      }
       await this.handleTransientFailure(
         channel,
         queue,
@@ -277,6 +290,44 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
         content,
       );
     }
+  }
+
+  /** Resultado incerto: sem retry; DLQ com motivo, para investigação. */
+  private async sendIndeterminateToDlq(
+    channel: ConfirmChannel,
+    queue: string,
+    msg: ConsumeMessage,
+    headers: Record<string, unknown>,
+    originalRoutingKey: string,
+    err: IndeterminateOutcomeError,
+    content: Record<string, unknown>,
+  ): Promise<void> {
+    this.logger.error(
+      `Indeterminate outcome on queue "${queue}" eventId=${eventIdOf(content)} ` +
+        `eventType=${eventTypeOf(content)} correlationId=${correlationIdOf(content)}: ` +
+        `${err.message}; sending to DLQ for investigation (no blind retry)`,
+    );
+    try {
+      await this.publishToDlq(
+        queue,
+        msg,
+        headers,
+        originalRoutingKey,
+        attemptOf(headers),
+        err.message,
+        content,
+        'indeterminate',
+      );
+    } catch (publishErr) {
+      this.logger.error(
+        `Failed to publish indeterminate message to DLQ from queue "${queue}"; ` +
+          `nacking without requeue as last resort`,
+        publishErr instanceof Error ? publishErr.stack : String(publishErr),
+      );
+      channel.nack(msg, false, false);
+      return;
+    }
+    channel.ack(msg);
   }
 
   private async handleTransientFailure(
@@ -390,6 +441,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     attempts: number,
     errorMessage: string,
     content: Record<string, unknown>,
+    reason: 'retries-exhausted' | 'indeterminate' = 'retries-exhausted',
   ): Promise<void> {
     const headers = {
       ...existingHeaders,
@@ -397,7 +449,7 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
       [HEADER_ORIGIN_QUEUE]: originQueue,
       [HEADER_ORIGINAL_ROUTING_KEY]: originalRoutingKey,
       [HEADER_ERROR]: truncate(errorMessage),
-      [HEADER_DLQ_REASON]: 'retries-exhausted',
+      [HEADER_DLQ_REASON]: reason,
       ...eventIdentityHeaders(content),
     };
     await this.channel.publish(DLX_NAME, originQueue, msg.content, {

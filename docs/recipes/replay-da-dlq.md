@@ -25,7 +25,7 @@ manual e intencional.
 | `x-tap-origin-queue` | Fila de trabalho que esgotou as tentativas |
 | `x-tap-original-routing-key` | Routing key usada na publicação original |
 | `x-tap-attempt` | Tentativas já feitas antes da DLQ |
-| `x-tap-dlq-reason` | `retries-exhausted` (poison via `nack` pode não ter este header; use `x-death`) |
+| `x-tap-dlq-reason` | `retries-exhausted` ou `indeterminate` (poison via `nack` pode não ter este header; use `x-death`. O fallback do `indeterminate`, quando a DLX não aceita a publicação, também chega sem ele) |
 | `x-tap-error` | Mensagem de erro truncada |
 | `x-death` | Array do RabbitMQ com histórico de dead-letter (fila, motivo, contagem) |
 
@@ -39,6 +39,15 @@ manual e intencional.
 ## Replay (uma mensagem)
 
 Só faça replay depois de corrigir a causa (schema, bug, env, Postgres, etc.).
+
+### Motivo `indeterminate` (pagamento com resultado incerto)
+
+O `payment` mandou a autorização ao gateway e não recebeu resposta. A cobrança pode ter acontecido. Antes do replay:
+
+1. Confira o passo da saga do pedido. O `orderId` está no `payload` da mensagem (`payload.orderId`). O GraphQL não expõe o passo; leia no banco: `SELECT status, "sagaStep" FROM orders."Order" WHERE id = '<orderId>'`. Faça o replay **só** se `sagaStep` for `AWAITING_PAYMENT`: o handler consulta o gateway pela chave do pedido antes de autorizar e converge sem cobrar de novo. Isso depende de o gateway guardar as decisões: o simulador atual (`FakePaymentGateway`) as guarda só enquanto o processo vive. Depois de um restart (ou numa réplica que não viu o timeout) ele autoriza de novo a mesma chave, com a mesma decisão, e a falha injetada por `FAKE_GATEWAY_FAILURE` dispara de novo: desligue-a antes do replay.
+2. Em qualquer outro passo, **não** faça o replay. O status `PROCESSING` não basta: depois de `SAGA_TIMEOUT_MS` o watchdog leva o pedido de `AWAITING_PAYMENT` para `AWAITING_RELEASE`, ainda `PROCESSING`, e o `order` ignora `payment.approved` fora de `AWAITING_PAYMENT`. O pedido termina `FAILED` com a cobrança feita. Consulte o gateway e, se a cobrança foi aprovada, estorne por lá. Depois, tire a mensagem da DLQ (Get com Ack mode "Ack message") sem republicar.
+
+A janela para agir é `SAGA_TIMEOUT_MS` (default 10 min) desde o início do passo de pagamento.
 
 ### Opção A — Management UI
 
@@ -57,6 +66,8 @@ falha, o `ProcessedInboundEvent` faz no-op; se a tx tinha abortado, o efeito
 roda de novo.
 
 ### Opção B — `rabbitmqadmin` / script
+
+O script abaixo move mensagens às cegas. **Não** o use enquanto a DLQ tiver mensagens com `x-tap-dlq-reason: indeterminate`: inspecione a fila antes (Opção A, Ack mode "Nack message requeue true") e trate essas uma a uma, como descrito acima.
 
 ```bash
 # Exemplo: mover N mensagens da DLQ de volta ao exchange principal.
