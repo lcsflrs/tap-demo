@@ -66,7 +66,9 @@ type Health {
   """Nome canônico do serviço (ex.: 'order')"""
   service: String!
 
-  """'ok' se todas as dependências estão up, 'degraded' caso contrário"""
+  """
+  'ok' se todas as dependências estão up, 'degraded' caso contrário, 'draining' durante o shutdown
+  """
   status: String!
 
   """Uptime do processo em segundos"""

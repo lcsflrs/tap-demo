@@ -6,7 +6,11 @@ import {
   Query,
   Resolver,
 } from '@nestjs/graphql';
-import { OutboxHealth, RabbitmqService } from '@tap/kernel/infrastructure';
+import {
+  OutboxHealth,
+  RabbitmqService,
+  ShutdownCoordinator,
+} from '@tap/kernel/infrastructure';
 import { PrismaClient } from '../../generated/prisma/client';
 
 @ObjectType('HealthDependency')
@@ -28,7 +32,7 @@ export class HealthModel {
 
   @Field({
     description:
-      "'ok' se todas as dependências estão up, 'degraded' caso contrário",
+      "'ok' se todas as dependências estão up, 'degraded' caso contrário, 'draining' durante o shutdown",
   })
   status: string;
 
@@ -71,6 +75,7 @@ export class HealthResolver {
     private readonly rabbit: RabbitmqService,
     private readonly prisma: PrismaClient,
     private readonly outbox: OutboxHealth,
+    private readonly shutdown: ShutdownCoordinator,
   ) {}
 
   @Query(() => HealthModel, { description: 'Health check do serviço' })
@@ -85,11 +90,11 @@ export class HealthResolver {
     ];
 
     const outbox = await this.outbox.snapshot();
-    const status = dependencies.every(
-      (dependency) => dependency.status === 'up',
-    )
-      ? 'ok'
-      : 'degraded';
+    const status = this.shutdown.isDraining()
+      ? 'draining'
+      : dependencies.every((dependency) => dependency.status === 'up')
+        ? 'ok'
+        : 'degraded';
 
     return {
       service: this.serviceName,

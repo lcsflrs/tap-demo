@@ -35,6 +35,8 @@ import { HealthResolver } from './health.resolver';
       ],
     }),
     GraphQLModule.forRoot<ApolloDriverConfig>({
+      // Mantém o GraphQL (e o health) respondendo durante o drain do shutdown.
+      stopOnApplicationShutdown: true,
       driver: ApolloDriver,
       autoSchemaFile: join(process.cwd(), 'src/schema.gql'),
       sortSchema: true,

@@ -1,13 +1,18 @@
 import { NestFactory } from '@nestjs/core';
 import 'dotenv/config';
 import { AppModule } from './app.module';
+import { enableGracefulShutdown } from '@tap/kernel/infrastructure';
 
 function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  // WebSockets abertos não seguram o fechamento do HTTP no shutdown.
+  const app = await NestFactory.create(AppModule, {
+    forceCloseConnections: true,
+  });
+  enableGracefulShutdown(app);
   app.enableCors({
     origin: (requestOrigin, callback) => {
       if (!requestOrigin) {

@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import 'dotenv/config';
 import { AppModule } from './app.module';
+import { enableGracefulShutdown } from '@tap/kernel/infrastructure';
 
 function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
@@ -8,6 +9,7 @@ function isLocalDevOrigin(origin: string): boolean {
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
+  enableGracefulShutdown(app);
   app.enableCors({
     origin: (requestOrigin, callback) => {
       if (!requestOrigin) {

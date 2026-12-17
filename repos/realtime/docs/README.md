@@ -126,7 +126,7 @@ type ServiceHealth {
   service: String!
   url: String!
   reachable: Boolean!
-  status: String!       # 'ok' | 'degraded' | 'unreachable'
+  status: String!       # 'ok' | 'degraded' | 'draining' | 'unreachable'
   dependencies: [HealthDependency!]!
   uptimeSeconds: Int
   lastCheckedAt: DateTime!
