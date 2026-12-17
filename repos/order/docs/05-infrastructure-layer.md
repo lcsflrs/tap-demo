@@ -171,7 +171,7 @@ A lógica de publicação respeita três invariantes:
   - **`retryPolicy: false`** (fila efêmera do `realtime`) → `ack` + log; não declara DLX na fila.
 - Dedupe (`PrismaProcessedInboundEventRepository.tryMarkProcessed`): `INSERT … ON CONFLICT DO NOTHING` (`createMany` com `skipDuplicates`). A duplicata devolve `false` sem erro, então o handler ainda pode ler o estado já gravado na mesma transação. Um INSERT que viola a unique abortaria a transação no Postgres.
 - Env: `CONSUMER_RETRY_ENABLED`, `CONSUMER_RETRY_DELAYS_MS` (default `5000,30000,300000`), `CONSUMER_RETRY_DELAYS_MS_FAST` (default `1000,5000,15000`). Tentativas = `delays.length + 1`.
-- Migração de filas: argumentos são imutáveis. Em dev, `bun run dev:down && bun run dev:up` (RabbitMQ sem volume). Em ambiente persistente: parar consumidores, `rabbitmqctl delete_queue <nome>`, subir de novo. O kernel loga mensagem acionável em `PRECONDITION_FAILED` (406).
+- Migração de filas: argumentos são imutáveis. Em dev, o RabbitMQ do compose guarda filas num volume: `docker compose rm -sf rabbitmq`, `docker volume rm <projeto>_rabbitmq-data` e `bun run dev:up` (o `db:reset`, com `down -v`, também zera o broker). Em ambiente persistente: parar consumidores, `rabbitmqctl delete_queue <nome>`, subir de novo. O kernel loga mensagem acionável em `PRECONDITION_FAILED` (406).
 
 No `order`, os sete consumers da saga vivem em `application/saga/consumers/`; em `payment` e `inventory`, em `application/<contexto-consumido>/`. Caminho de pagamento (`payment.order.payment-requested`, `order.saga.payment.approved`, `order.saga.payment.failed`) usa `retryPolicy: 'fast'`.
 

@@ -481,8 +481,9 @@ export class RabbitmqService implements OnModuleInit, OnModuleDestroy {
     this.logger.error(
       `Queue "${queue}" already exists with incompatible arguments ` +
         `(PRECONDITION_FAILED / 406). RabbitMQ refuses to change queue ` +
-        `args in place. Local dev: \`bun run dev:down && bun run dev:up\` ` +
-        `(compose rabbitmq has no volume). Persistent env: stop consumers, ` +
+        `args in place. Local dev: \`docker compose rm -sf rabbitmq\` and ` +
+        `\`docker volume rm <project>_rabbitmq-data\`, then \`bun run dev:up\` ` +
+        `(the broker keeps queues in a volume). Persistent env: stop consumers, ` +
         `\`rabbitmqctl delete_queue ${queue}\` (and any \`tap-eda.retry.*\` ` +
         `queues if args also changed), then restart the service.`,
     );
