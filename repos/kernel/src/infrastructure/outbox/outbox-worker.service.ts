@@ -13,6 +13,7 @@ import {
   PRISMA_MODULE_OPTIONS,
 } from '../prisma/prisma.tokens';
 import { RabbitmqService } from '../rabbitmq/rabbitmq.service';
+import { UnroutableMessageError } from '../rabbitmq/unroutable-message.error';
 import { groupForPublication } from './outbox-groups';
 
 export type ClaimedRow = {
@@ -22,6 +23,10 @@ export type ClaimedRow = {
   attempts: number;
   correlationId: string;
   createdAt: Date | string;
+  /** Calculado no claim: a linha passou de OUTBOX_UNROUTABLE_MAX_AGE_MS. */
+  unroutableExpired?: boolean;
+  /** A linha voltava de uma devolução (estava em backoff) quando foi pega. */
+  wasUnroutable?: boolean;
 };
 
 /**
@@ -67,6 +72,29 @@ export class OutboxWorkerService
   private readonly claimTimeoutMs = parsePositiveInt(
     process.env.OUTBOX_CLAIM_TIMEOUT_MS,
     60_000,
+  );
+  /**
+   * Routing keys que podem ficar sem fila (fatos lidos só pelo `realtime`):
+   * saem sem `mandatory`. As demais falham se nenhuma fila as receber.
+   */
+  private readonly optionalRoutingKeys = parseRoutingKeyPatterns(
+    process.env.OUTBOX_OPTIONAL_ROUTING_KEYS,
+  );
+  /**
+   * Uma linha devolvida (sem fila) só volta ao claim depois deste intervalo,
+   * para não ocupar todo lote enquanto o consumidor não sobe.
+   */
+  private readonly unroutableBackoffMs = parsePositiveInt(
+    process.env.OUTBOX_UNROUTABLE_BACKOFF_MS,
+    5000,
+  );
+  /**
+   * Idade a partir da qual uma devolução leva a linha a FAILED: o watchdog da
+   * saga só age sobre comandos que saíram da outbox.
+   */
+  private readonly unroutableMaxAgeMs = parsePositiveInt(
+    process.env.OUTBOX_UNROUTABLE_MAX_AGE_MS,
+    600_000,
   );
   /** Identifica esta instância nas linhas que ela reservou. */
   private readonly instanceId = randomUUID();
@@ -164,24 +192,45 @@ export class OutboxWorkerService
         `WITH picked AS MATERIALIZED (
            SELECT c.id FROM ${this.table} c
             WHERE c.status = 'PENDING'
+              -- Numa linha PENDING, claimedAt só existe após uma devolução
+              -- (sem fila): é o início do backoff dela.
+              AND (c."claimedAt" IS NULL
+                   OR c."claimedAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
+                                       - ($3::int * interval '1 millisecond'))
+              -- O fluxo espera quem está em mão de outra réplica e também uma
+              -- linha anterior dele ainda em backoff: a ordem por fluxo vale.
               AND NOT EXISTS (
                 SELECT 1 FROM ${this.table} h
                  WHERE h."correlationId" = c."correlationId"
-                   AND h.status = 'CLAIMED')
+                   AND (h.status = 'CLAIMED'
+                        OR (h.status = 'PENDING' AND h."claimedAt" >
+                              (clock_timestamp() AT TIME ZONE 'UTC')
+                              - ($3::int * interval '1 millisecond')
+                            AND (h."createdAt", h.id) < (c."createdAt", c.id))))
             ORDER BY c."createdAt", c.id
             LIMIT $2::int
             FOR UPDATE SKIP LOCKED)
+         , previous AS (
+           SELECT c.id, c."claimedAt" IS NOT NULL AS "wasUnroutable"
+             FROM ${this.table} c
+            WHERE c.id IN (SELECT id FROM picked))
          -- clock_timestamp(), não now(): now() é o início da transação, antes
          -- da espera pelo advisory lock, e envelheceria o claim.
          UPDATE ${this.table} o
             SET status = 'CLAIMED',
                 "claimedBy" = $1::text,
                 "claimedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
-          WHERE o.id IN (SELECT id FROM picked)
+           FROM previous p
+          WHERE o.id = p.id
          RETURNING o.id, o."routingKey", o.envelope, o.attempts,
-                   o."correlationId", o."createdAt"`,
+                   o."correlationId", o."createdAt", p."wasUnroutable",
+                   o."createdAt" < (clock_timestamp() AT TIME ZONE 'UTC')
+                                   - ($4::int * interval '1 millisecond')
+                     AS "unroutableExpired"`,
         this.instanceId,
         this.batchSize,
+        this.unroutableBackoffMs,
+        this.unroutableMaxAgeMs,
       );
     });
   }
@@ -233,7 +282,9 @@ export class OutboxWorkerService
 
   private async dispatchOne(row: ClaimedRow): Promise<boolean> {
     try {
-      await this.rabbitmq.publish(row.routingKey, parseEnvelope(row.envelope));
+      await this.rabbitmq.publish(row.routingKey, parseEnvelope(row.envelope), {
+        mandatory: !this.optionalRoutingKeys(row.routingKey),
+      });
     } catch (err: unknown) {
       await this.recordPublishFailure(row, err);
       return false;
@@ -287,26 +338,32 @@ export class OutboxWorkerService
   ): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     const attempts = row.attempts + 1;
-    const failed = attempts >= this.maxAttempts;
+    // Sem fila ligada a mensagem nunca saiu: espera a fila existir (consumidor
+    // subindo), com backoff, até a idade máxima; o limite de tentativas não
+    // vale para ela.
+    const unroutable = err instanceof UnroutableMessageError;
+    const failed = unroutable
+      ? row.unroutableExpired === true
+      : attempts >= this.maxAttempts;
     try {
       // Só o dono do claim grava: se o reaper devolveu a linha e outra réplica
       // a pegou, esta falha não sobrescreve o estado dela.
-      await this.prisma.messageOutbox.updateMany({
-        where: {
-          id: row.id,
-          claimedBy: this.instanceId,
-          status: OutboxStatusValues.CLAIMED,
-        },
-        data: {
+      if (unroutable && !failed) {
+        // Início do backoff pelo relógio do banco, o mesmo que o claim compara.
+        await this.prisma.$executeRawUnsafe(
+          `UPDATE ${this.table}
+              SET status = 'PENDING', attempts = $3::int, "lastError" = $4::text,
+                  "claimedBy" = NULL,
+                  "claimedAt" = (clock_timestamp() AT TIME ZONE 'UTC')
+            WHERE id = $1::text AND "claimedBy" = $2::text AND status = 'CLAIMED'`,
+          row.id,
+          this.instanceId,
           attempts,
-          lastError: message,
-          status: failed
-            ? OutboxStatusValues.FAILED
-            : OutboxStatusValues.PENDING,
-          claimedBy: null,
-          claimedAt: null,
-        },
-      });
+          message,
+        );
+      } else {
+        await this.recordFailureState(row, attempts, message, failed);
+      }
     } catch (dbErr: unknown) {
       this.logger.error(
         `Outbox ${row.id} publish failed AND could not record failure in DB. ` +
@@ -315,9 +372,46 @@ export class OutboxWorkerService
       );
       return;
     }
+    this.logFailure(row, attempts, message, failed, unroutable);
+  }
+
+  private async recordFailureState(
+    row: ClaimedRow,
+    attempts: number,
+    message: string,
+    failed: boolean,
+  ): Promise<void> {
+    await this.prisma.messageOutbox.updateMany({
+      where: {
+        id: row.id,
+        claimedBy: this.instanceId,
+        status: OutboxStatusValues.CLAIMED,
+      },
+      data: {
+        attempts,
+        lastError: message,
+        status: failed ? OutboxStatusValues.FAILED : OutboxStatusValues.PENDING,
+        claimedBy: null,
+        claimedAt: null,
+      },
+    });
+  }
+
+  private logFailure(
+    row: ClaimedRow,
+    attempts: number,
+    message: string,
+    failed: boolean,
+    unroutable: boolean,
+  ): void {
     if (failed) {
       this.logger.warn(
         `Outbox ${row.id} marked FAILED after ${attempts} attempts: ${message}`,
+      );
+    } else if (unroutable && row.wasUnroutable !== true) {
+      this.logger.warn(
+        `Outbox ${row.id} [${row.routingKey}] eventId=${eventIdOf(row)} not routable yet, ` +
+          `retrying every ${this.unroutableBackoffMs}ms: ${message}`,
       );
     } else {
       this.logger.debug(
@@ -389,6 +483,33 @@ async function runWithConcurrency<T>(
     },
   );
   await Promise.all(workers);
+}
+
+/**
+ * CSV de routing keys; um item terminado em `.*` ou `.#` vale como prefixo
+ * (`operation.*` casa `operation.seller-selected`).
+ */
+function parseRoutingKeyPatterns(
+  raw: string | undefined,
+): (routingKey: string) => boolean {
+  const items = (raw ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  const exact = new Set(
+    items.filter((item) => !item.endsWith('.*') && !item.endsWith('.#')),
+  );
+  const prefixes = items
+    .filter((item) => item.endsWith('.*') || item.endsWith('.#'))
+    .map((item) => item.slice(0, -1));
+  return (routingKey) =>
+    exact.has(routingKey) ||
+    prefixes.some((prefix) => routingKey.startsWith(prefix));
+}
+
+function eventIdOf(row: ClaimedRow): string {
+  const envelope = tryParseEnvelope(row.envelope) as { eventId?: unknown };
+  return typeof envelope?.eventId === 'string' ? envelope.eventId : '?';
 }
 
 /** O driver pode devolver o jsonb como texto; lança se ele for ilegível. */

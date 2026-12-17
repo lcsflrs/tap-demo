@@ -30,6 +30,10 @@ O `eventId` é reutilizado em todo o caminho: `DomainEvent` → event store → 
 - **Negativas:** consumidores **precisam** implementar dedupe (ainda mais crítico com retry); ordenação **não** é garantida entre routing keys distintas; `realtime` não deduplica nem re-tenta (fan-out ao vivo; responsabilidade do cliente); filas existentes precisam ser recriadas ao mudar args (`PRECONDITION_FAILED`).
 - **Gatilho de revisão:** se o timeout do watchdog (US-12) for menor que o orçamento total de retry; se idempotência determinística no pagamento (US-20) alterar a interação com redelivery.
 
+## Nota (US-25, publicação durável e roteável)
+
+O publish do outbox é persistente e usa `mandatory`: sem nenhuma fila ligada, o broker devolve a mensagem e a linha continua `PENDING`, com backoff, até a fila aparecer ou a linha passar de `OUTBOX_UNROUTABLE_MAX_AGE_MS` (aí vai a `FAILED` e o watchdog da saga pode compensar). `PUBLISHED` passa a significar "persistida em pelo menos uma fila", com uma exceção: o `realtime` liga uma fila efêmera em `#`, então com ele no ar a falta da fila de um consumidor que nunca subiu não é detectada. Fatos sem consumidor nomeado ficam em `OUTBOX_OPTIONAL_ROUTING_KEYS`. Provisionar a topologia no deploy fecha a exceção (follow-up).
+
 ## Nota (US-13, várias réplicas do worker)
 
 Com o claim (`CLAIMED`, `claimedBy`, `claimedAt`), várias réplicas do mesmo serviço publicam a mesma outbox sem duplicar linhas no caminho normal. A semântica continua at-least-once: o reaper re-publica uma linha cujo claim envelheceu (réplica morta, ou `PUBLISHED` que não gravou), e o consumidor segue deduplicando por `eventId`.

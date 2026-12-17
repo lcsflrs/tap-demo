@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import {
   OutboxWorkerService,
   type RabbitmqService,
+  UnroutableMessageError,
 } from '@tap/kernel/infrastructure';
 import { PrismaClient } from '../../generated/prisma/client';
 
@@ -16,6 +17,15 @@ import { PrismaClient } from '../../generated/prisma/client';
 const DATABASE_URL = process.env.OUTBOX_IT_DATABASE_URL;
 const SCHEMA = `outbox_it_${process.pid}`;
 const T = `"${SCHEMA}"."MessageOutbox"`;
+
+const ENV_KEYS = [
+  'OUTBOX_BATCH_SIZE',
+  'OUTBOX_POST_PUBLISH_BACKOFF_MS',
+  'OUTBOX_PUBLISH_CONCURRENCY',
+  'OUTBOX_CLAIM_TIMEOUT_MS',
+  'OUTBOX_UNROUTABLE_BACKOFF_MS',
+  'OUTBOX_UNROUTABLE_MAX_AGE_MS',
+] as const;
 
 type Published = { eventId: string; correlationId: string; seq: number };
 
@@ -31,6 +41,7 @@ afterAll(async () => {
   await Promise.all(clients.map((c) => c.$disconnect()));
   await Promise.all(pools.map((pool) => pool.end()));
   jest.restoreAllMocks();
+  for (const key of ENV_KEYS) delete process.env[key];
 });
 
 describe.skipIf(!DATABASE_URL)('Outbox claim (integração, Postgres)', () => {
@@ -93,6 +104,8 @@ describe.skipIf(!DATABASE_URL)('Outbox claim (integração, Postgres)', () => {
 
   beforeAll(async () => {
     process.env.OUTBOX_BATCH_SIZE = '25';
+    process.env.OUTBOX_UNROUTABLE_BACKOFF_MS = '5000';
+    process.env.OUTBOX_UNROUTABLE_MAX_AGE_MS = '600000';
     process.env.OUTBOX_POST_PUBLISH_BACKOFF_MS = '0';
     process.env.OUTBOX_PUBLISH_CONCURRENCY = '4';
     process.env.OUTBOX_CLAIM_TIMEOUT_MS = '60000';
@@ -184,5 +197,95 @@ describe.skipIf(!DATABASE_URL)('Outbox claim (integração, Postgres)', () => {
 
     expect(published).toHaveLength(0);
     expect(await statusCount('PENDING')).toBe(1);
+  });
+
+  it('devolução: backoff entre tentativas e FAILED após a idade máxima', async () => {
+    await admin.$executeRawUnsafe(
+      `INSERT INTO ${T} (id, "routingKey", envelope, status, attempts, "correlationId", "createdAt")
+       VALUES ('u-new', 'no.queue', '{"eventId":"u-new"}', 'PENDING', 0, 'u-flow-1',
+               (now() AT TIME ZONE 'UTC')),
+              ('u-old', 'no.queue', '{"eventId":"u-old"}', 'PENDING', 0, 'u-flow-2',
+               (now() AT TIME ZONE 'UTC') - INTERVAL '1 hour')`,
+    );
+    const calls: string[] = [];
+    const rabbit = {
+      publish: async (
+        routingKey: string,
+        envelope: Record<string, unknown>,
+      ) => {
+        calls.push(envelope.eventId as string);
+        throw new UnroutableMessageError(routingKey, '312 NO_ROUTE');
+      },
+    } as unknown as RabbitmqService;
+    const w = new OutboxWorkerService(client() as never, rabbit, {
+      schema: SCHEMA,
+    });
+
+    await dispatch(w);
+    const state = () =>
+      admin.$queryRawUnsafe<
+        { id: string; status: string; attempts: number; backoff: boolean }[]
+      >(
+        `SELECT id, status::text, attempts, "claimedAt" IS NOT NULL AS backoff
+           FROM ${T} WHERE id LIKE 'u-%' ORDER BY id`,
+      );
+    expect(await state()).toEqual([
+      { id: 'u-new', status: 'PENDING', attempts: 1, backoff: true },
+      { id: 'u-old', status: 'FAILED', attempts: 1, backoff: false },
+    ]);
+
+    // Dentro do backoff: não volta ao claim.
+    await dispatch(w);
+    expect(calls).toEqual(['u-old', 'u-new']);
+
+    // Backoff vencido: volta.
+    await admin.$executeRawUnsafe(
+      `UPDATE ${T} SET "claimedAt" = "claimedAt" - INTERVAL '6 seconds' WHERE id = 'u-new'`,
+    );
+    await dispatch(w);
+    expect(calls).toEqual(['u-old', 'u-new', 'u-new']);
+    expect((await state())[0].attempts).toBe(2);
+    // wasUnroutable vem do claim real: só a 1ª devolução da linha avisa.
+    const warns = (Logger.prototype.warn as unknown as jest.Mock).mock.calls
+      .map((c: unknown[]) => String(c[0]))
+      .filter((m: string) => m.includes('u-new') && m.includes('not routable'));
+    expect(warns).toHaveLength(1);
+  });
+
+  it('linha em backoff segura as mais novas do mesmo fluxo', async () => {
+    await admin.$executeRawUnsafe(
+      `INSERT INTO ${T} (id, "routingKey", envelope, status, attempts, "correlationId", "createdAt")
+       VALUES ('o-a', 'cmd.no-queue', '{"eventId":"o-a"}', 'PENDING', 0, 'o-flow',
+               (now() AT TIME ZONE 'UTC')),
+              ('o-b', 'fact.ok', '{"eventId":"o-b"}', 'PENDING', 0, 'o-flow',
+               (now() AT TIME ZONE 'UTC') + INTERVAL '1 millisecond')`,
+    );
+    let routable = false;
+    const sent: string[] = [];
+    const rabbit = {
+      publish: async (
+        routingKey: string,
+        envelope: Record<string, unknown>,
+      ) => {
+        if (routingKey === 'cmd.no-queue' && !routable) {
+          throw new UnroutableMessageError(routingKey, '312 NO_ROUTE');
+        }
+        sent.push(envelope.eventId as string);
+      },
+    } as unknown as RabbitmqService;
+    const w = new OutboxWorkerService(client() as never, rabbit, {
+      schema: SCHEMA,
+    });
+
+    await dispatch(w);
+    await dispatch(w);
+    expect(sent).toEqual([]);
+
+    routable = true;
+    await admin.$executeRawUnsafe(
+      `UPDATE ${T} SET "claimedAt" = "claimedAt" - INTERVAL '6 seconds' WHERE id = 'o-a'`,
+    );
+    await dispatch(w);
+    expect(sent).toEqual(['o-a', 'o-b']);
   });
 });

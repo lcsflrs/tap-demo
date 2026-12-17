@@ -1,6 +1,6 @@
 # Replay de linhas FAILED da outbox
 
-Use quando `health.outboxFailed` de um serviço for maior que zero. Uma linha `FAILED` esgotou `OUTBOX_MAX_ATTEMPTS` ao publicar no broker e o worker não a toca mais.
+Use quando `health.outboxFailed` de um serviço for maior que zero. Uma linha `FAILED` esgotou `OUTBOX_MAX_ATTEMPTS` ao publicar no broker, ou ficou sem fila ligada (`lastError` começa com `No queue bound`) por mais de `OUTBOX_UNROUTABLE_MAX_AGE_MS`, e o worker não a toca mais. No segundo caso, suba antes o consumidor que declara a fila: a idade conta do `createdAt`, então uma linha devolvida a `PENDING` sem a fila existir volta a `FAILED` na primeira tentativa.
 
 Confira também se o pedido do fluxo (`correlationId`) ainda está `PROCESSING`. O watchdog da saga não espera linhas `FAILED`: depois de `SAGA_TIMEOUT_MS` o pedido pode já ter falhado, e o replay entregaria um comando tardio. Nesse caso, não devolva a linha.
 

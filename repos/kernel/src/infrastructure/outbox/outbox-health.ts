@@ -7,7 +7,10 @@ export const OUTBOX_STALE_PENDING_MS = Symbol('OUTBOX_STALE_PENDING_MS');
 export const OUTBOX_HEALTH_CLOCK = Symbol('OUTBOX_HEALTH_CLOCK');
 
 export type OutboxHealthSnapshot = {
-  /** Linhas que esgotaram OUTBOX_MAX_ATTEMPTS: só saem por replay manual. */
+  /**
+   * Linhas que esgotaram OUTBOX_MAX_ATTEMPTS ou ficaram sem fila além de
+   * OUTBOX_UNROUTABLE_MAX_AGE_MS: só saem por replay manual.
+   */
   failed: number | null;
   /**
    * PENDING criadas, ou CLAIMED reservadas, há mais que OUTBOX_STALE_PENDING_MS:
