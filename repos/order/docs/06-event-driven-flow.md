@@ -82,6 +82,7 @@ Consumer fino valida o envelope (`parseDomainEventEnvelope`). Envelope inválido
 | Falha | Destino |
 |---|---|
 | JSON inválido / `PoisonMessageError` | DLQ (`tap-eda.dlq`) imediata via DLX da fila |
+| `IndeterminateOutcomeError` (efeito externo talvez feito) | Publicação explícita na DLX com `x-tap-dlq-reason: indeterminate`, sem retry |
 | Exceção transitória no handler | Fila de retry do nível (`tap-eda.retry.<D>ms`); após TTL volta à fila de origem |
 | Tentativas esgotadas | Publicação explícita na DLX com headers `x-tap-*` |
 | `retryPolicy: false` (realtime) | `ack` + log — fan-out ao vivo não re-tenta |

@@ -113,10 +113,14 @@ mock.module('amqp-connection-manager', () => ({
 let RabbitmqService: typeof import('./rabbitmq.service').RabbitmqService;
 let EXCHANGE_NAME: typeof import('./rabbitmq.service').EXCHANGE_NAME;
 let PoisonMessageError: typeof import('./poison-message.error').PoisonMessageError;
+let IndeterminateOutcomeError: typeof import('./indeterminate-outcome.error').IndeterminateOutcomeError;
 
 beforeAll(async () => {
   ({ RabbitmqService, EXCHANGE_NAME } = await import('./rabbitmq.service'));
   ({ PoisonMessageError } = await import('./poison-message.error'));
+  ({ IndeterminateOutcomeError } = await import(
+    './indeterminate-outcome.error'
+  ));
 });
 
 function envelope(overrides: Record<string, unknown> = {}) {
@@ -307,6 +311,55 @@ describe('RabbitmqService retry / DLQ', () => {
     await deliver(msg);
 
     expect(publishChannel.publish).not.toHaveBeenCalled();
+    expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
+    expect(channel.ack).not.toHaveBeenCalled();
+  });
+
+  it('sends IndeterminateOutcomeError straight to the DLQ with its reason', async () => {
+    const { service, publishChannel } = await bootService();
+    const { channel, deliver, handler } = await subscribeAndGet(service);
+    handler.mockImplementation(async () => {
+      throw new IndeterminateOutcomeError('gateway timed out after send');
+    });
+    const msg = makeMsg(envelope());
+    await deliver(msg);
+
+    expect(publishChannel.publish).toHaveBeenCalledTimes(1);
+    const [exchange, routingKey, , options] =
+      publishChannel.publish.mock.calls[0];
+    expect(exchange).toBe(DLX_NAME);
+    expect(routingKey).toBe('order.saga.payment.approved');
+    expect(options.headers[HEADER_DLQ_REASON]).toBe('indeterminate');
+    expect(options.headers[HEADER_ATTEMPT]).toBe(0);
+    expect(channel.ack).toHaveBeenCalledWith(msg);
+    expect(channel.nack).not.toHaveBeenCalled();
+  });
+
+  it('keeps the attempt count when the outcome turns indeterminate after retries', async () => {
+    const { service, publishChannel } = await bootService();
+    const { deliver, handler } = await subscribeAndGet(service);
+    handler.mockImplementation(async () => {
+      throw new IndeterminateOutcomeError('gateway timed out after send');
+    });
+    await deliver(makeMsg(envelope(), { [HEADER_ATTEMPT]: 2 }));
+
+    const options = publishChannel.publish.mock.calls[0][3];
+    expect(options.headers[HEADER_DLQ_REASON]).toBe('indeterminate');
+    expect(options.headers[HEADER_ATTEMPT]).toBe(2);
+  });
+
+  it('nacks IndeterminateOutcomeError when the DLQ publish fails', async () => {
+    const { service, publishChannel } = await bootService();
+    publishChannel.publish.mockImplementation(async () => {
+      throw new Error('broker down');
+    });
+    const { channel, deliver, handler } = await subscribeAndGet(service);
+    handler.mockImplementation(async () => {
+      throw new IndeterminateOutcomeError('gateway timed out after send');
+    });
+    const msg = makeMsg(envelope());
+    await deliver(msg);
+
     expect(channel.nack).toHaveBeenCalledWith(msg, false, false);
     expect(channel.ack).not.toHaveBeenCalled();
   });

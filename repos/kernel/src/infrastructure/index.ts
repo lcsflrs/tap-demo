@@ -28,6 +28,7 @@ export { PrismaProcessedInboundEventRepository } from './processed-inbound/prism
 export { RabbitmqModule } from './rabbitmq/rabbitmq.module';
 export { EXCHANGE_NAME, RabbitmqService } from './rabbitmq/rabbitmq.service';
 export type { SubscribeOptions } from './rabbitmq/rabbitmq.service';
+export { IndeterminateOutcomeError } from './rabbitmq/indeterminate-outcome.error';
 export { PoisonMessageError } from './rabbitmq/poison-message.error';
 export { DLQ_NAME, DLX_NAME } from './rabbitmq/retry-topology';
 export type { RetryPolicyName } from './rabbitmq/retry-topology';
