@@ -58,7 +58,12 @@ export class PrismaModule {
 
       ],
 
-      exports: [PrismaService, options.Client, KERNEL_PRISMA_CLIENT],
+      exports: [
+        PrismaService,
+        options.Client,
+        KERNEL_PRISMA_CLIENT,
+        PRISMA_MODULE_OPTIONS,
+      ],
 
     };
 

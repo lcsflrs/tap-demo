@@ -29,3 +29,10 @@ O `eventId` é reutilizado em todo o caminho: `DomainEvent` → event store → 
 - **Positivas:** modelo didático claro; idempotência verificável (M5 do playbook E2E); alinhado com práticas de EDA em produção; falhas transitórias de DB/rede não apagam eventos de negócio; DLQ observável via `health.dlqDepth`.
 - **Negativas:** consumidores **precisam** implementar dedupe (ainda mais crítico com retry); ordenação **não** é garantida entre routing keys distintas; `realtime` não deduplica nem re-tenta (fan-out ao vivo; responsabilidade do cliente); filas existentes precisam ser recriadas ao mudar args (`PRECONDITION_FAILED`).
 - **Gatilho de revisão:** se o timeout do watchdog (US-12) for menor que o orçamento total de retry; se idempotência determinística no pagamento (US-20) alterar a interação com redelivery.
+
+## Nota (US-13, várias réplicas do worker)
+
+Com o claim (`CLAIMED`, `claimedBy`, `claimedAt`), várias réplicas do mesmo serviço publicam a mesma outbox sem duplicar linhas no caminho normal. A semântica continua at-least-once: o reaper re-publica uma linha cujo claim envelheceu (réplica morta, ou `PUBLISHED` que não gravou), e o consumidor segue deduplicando por `eventId`.
+
+- **Ordem:** garantida dentro de um `correlationId`, também entre réplicas, enquanto nenhuma linha do fluxo vira `FAILED`: o claim só segura a continuação de uma linha `CLAIMED`, então o replay de uma `FAILED` sai depois das seguintes. Por `aggregateId` só dentro do lote de uma réplica: dois fluxos sobre o mesmo agregado podem sair por réplicas diferentes fora de ordem. Não há garantia entre fluxos distintos.
+- **Deploy:** a migration `outbox_claim` precisa estar aplicada antes de subir o código novo, e réplicas com o worker antigo (sem claim) não podem rodar junto com as novas: o worker antigo lê só `PENDING` e não respeita o claim. Faça o rollout de uma vez, ou desligue `OUTBOX_WORKER_ENABLED` nas antigas.

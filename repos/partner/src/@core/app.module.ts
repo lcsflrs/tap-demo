@@ -5,7 +5,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
 import { GraphQLModule } from '@nestjs/graphql';
-import { AllExceptionsFilter } from '@tap/kernel/infrastructure';
+import { AllExceptionsFilter, OutboxModule } from '@tap/kernel/infrastructure';
 import { ClsModule } from 'nestjs-cls';
 import { join } from 'node:path';
 import { PrismaClient } from '../../generated/prisma/client';
@@ -17,6 +17,8 @@ import { HealthResolver } from './health.resolver';
 
 @Module({
   imports: [
+    // OutboxHealth do HealthResolver; mesma instância do InfrastructureModule.
+    OutboxModule,
     GraphQLModule.forRoot<ApolloDriverConfig>({
       driver: ApolloDriver,
       autoSchemaFile: join(process.cwd(), 'src/schema.gql'),

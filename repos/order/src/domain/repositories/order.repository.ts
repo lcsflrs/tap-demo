@@ -44,7 +44,8 @@ export abstract class OrderRepository {
   /**
    * Pedidos não-terminais cujo passo começou antes de `cutoff`, mais antigos
    * primeiro. Exclui `AWAITING_CONFIRM` já escalado e pedidos com mensagem
-   * ainda `PENDING` na outbox (broker fora não é participante calado).
+   * ainda não publicada na outbox, `PENDING` ou `CLAIMED` (broker fora não é
+   * participante calado).
    */
   abstract findSagaTimeoutCandidates(
     cutoff: Date,

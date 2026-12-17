@@ -6,7 +6,7 @@ import {
   Query,
   Resolver,
 } from '@nestjs/graphql';
-import { RabbitmqService } from '@tap/kernel/infrastructure';
+import { OutboxHealth, RabbitmqService } from '@tap/kernel/infrastructure';
 import { PrismaClient } from '../../generated/prisma/client';
 
 @ObjectType('HealthDependency')
@@ -47,6 +47,20 @@ export class HealthModel {
       'Profundidade da DLQ terminal (tap-eda.dlq). Null quando não foi possível consultar o broker.',
   })
   dlqDepth: number | null;
+
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      'Linhas da outbox em FAILED (esgotaram as tentativas; só saem por replay). Null quando a consulta falhou.',
+  })
+  outboxFailed: number | null;
+
+  @Field(() => Int, {
+    nullable: true,
+    description:
+      'Linhas da outbox PENDING, ou CLAIMED, há mais que OUTBOX_STALE_PENDING_MS. Null quando a consulta falhou.',
+  })
+  outboxStalePending: number | null;
 }
 
 @Resolver()
@@ -56,6 +70,7 @@ export class HealthResolver {
   constructor(
     private readonly rabbit: RabbitmqService,
     private readonly prisma: PrismaClient,
+    private readonly outbox: OutboxHealth,
   ) {}
 
   @Query(() => HealthModel, { description: 'Health check do serviço' })
@@ -69,6 +84,7 @@ export class HealthResolver {
       await this.checkPostgres(),
     ];
 
+    const outbox = await this.outbox.snapshot();
     const status = dependencies.every(
       (dependency) => dependency.status === 'up',
     )
@@ -82,6 +98,8 @@ export class HealthResolver {
       uptimeSeconds: Math.floor(process.uptime()),
       checkedAt: new Date(),
       dlqDepth: await this.rabbit.dlqDepth(),
+      outboxFailed: outbox.failed,
+      outboxStalePending: outbox.stalePending,
     };
   }
 

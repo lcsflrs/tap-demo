@@ -10,7 +10,14 @@ describe('HealthResolver', () => {
     const prisma = {
       $queryRaw: jest.fn().mockResolvedValue([{ result: 1 }]),
     };
-    const resolver = new HealthResolver(rabbit as never, prisma as never);
+    const outbox = {
+      snapshot: jest.fn().mockResolvedValue({ failed: 1, stalePending: 4 }),
+    };
+    const resolver = new HealthResolver(
+      rabbit as never,
+      prisma as never,
+      outbox as never,
+    );
 
     const result = await resolver.health();
 
@@ -21,6 +28,8 @@ describe('HealthResolver', () => {
       { name: 'postgres', status: 'up', details: null },
     ]);
     expect(result.dlqDepth).toBe(2);
+    expect(result.outboxFailed).toBe(1);
+    expect(result.outboxStalePending).toBe(4);
   });
 
   it('retorna degraded e preserva o diagnóstico da dependência', async () => {
@@ -31,7 +40,16 @@ describe('HealthResolver', () => {
     const prisma = {
       $queryRaw: jest.fn().mockRejectedValue(new Error('database unavailable')),
     };
-    const resolver = new HealthResolver(rabbit as never, prisma as never);
+    const outbox = {
+      snapshot: jest
+        .fn()
+        .mockResolvedValue({ failed: null, stalePending: null }),
+    };
+    const resolver = new HealthResolver(
+      rabbit as never,
+      prisma as never,
+      outbox as never,
+    );
 
     const result = await resolver.health();
 
@@ -45,5 +63,7 @@ describe('HealthResolver', () => {
       },
     ]);
     expect(result.dlqDepth).toBeNull();
+    expect(result.outboxFailed).toBeNull();
+    expect(result.outboxStalePending).toBeNull();
   });
 });

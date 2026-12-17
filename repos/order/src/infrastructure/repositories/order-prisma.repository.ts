@@ -83,10 +83,15 @@ export class OrderPrismaRepository extends OrderRepository {
             sagaStep: 'AWAITING_CONFIRM',
             sagaStepTimeouts: { gt: maxReemits },
           },
-          // Comando ainda na outbox: o participante nem recebeu o pedido.
+          // Comando ainda na outbox (PENDING, ou CLAIMED com o publish preso
+          // num broker fora): o participante nem recebeu o pedido.
           {
             domainEvents: {
-              some: { outboxMessages: { some: { status: 'PENDING' } } },
+              some: {
+                outboxMessages: {
+                  some: { status: { in: ['PENDING', 'CLAIMED'] } },
+                },
+              },
             },
           },
         ],

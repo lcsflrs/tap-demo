@@ -106,7 +106,14 @@ export class OrderPrismaRepository extends OrderRepository {
 ### `OutboxWorkerService`
 
 - `@Injectable()` com `OnApplicationBootstrap` + `OnModuleDestroy`.
-- Loop via `setInterval` — polling da tabela em status `PENDING`, ordenado por `createdAt asc`, `take` configurável.
+- Loop via `setInterval`. Cada ciclo:
+  1. **Reaper:** devolve a `PENDING` as linhas `CLAIMED` com `claimedAt` mais velho que `OUTBOX_CLAIM_TIMEOUT_MS` (réplica que morreu). Não conta tentativa.
+  2. **Claim:** numa transação curta, `pg_advisory_xact_lock(hashtext('tap-outbox-claim:<schema>'))` serializa as réplicas, e um `UPDATE … WHERE id IN (picked)`, com `picked` numa CTE `MATERIALIZED` com `FOR UPDATE SKIP LOCKED`, marca até `OUTBOX_BATCH_SIZE` linhas `PENDING` como `CLAIMED` com `claimedBy` (UUID da instância) e `claimedAt` (UTC). Uma linha cujo `correlationId` já tem outra `CLAIMED` fica para depois: nenhuma réplica pega a continuação de um fluxo que outra tem em mão.
+  3. **Grupos:** `groupForPublication` junta as linhas do lote por `correlationId` e por `envelope.aggregateId` (união transitiva) e ordena cada grupo por `createdAt`, `id`. A ordem por agregado vale dentro do lote; entre réplicas, só a do `correlationId`.
+  4. **Publicação:** até `OUTBOX_PUBLISH_CONCURRENCY` grupos em paralelo; dentro do grupo, em sequência. Se uma linha falha, o grupo para e o resto volta a `PENDING` sem contar tentativa. Se o claim passou de metade de `OUTBOX_CLAIM_TIMEOUT_MS`, o resto também é devolvido, para o reaper de outra réplica não o publicar em paralelo.
+  5. **Fim:** `PUBLISHED` limpa o claim. Falha devolve a `PENDING` (ou `FAILED` ao esgotar) só se a linha ainda for desta instância (`updateMany` com `claimedBy` e `status = CLAIMED`).
+- Várias réplicas do mesmo serviço podem rodar o worker ao mesmo tempo (US-13). Linhas `FAILED` só saem por replay manual: [`docs/recipes/replay-outbox-failed.md`](../../../docs/recipes/replay-outbox-failed.md).
+- `OutboxHealth` (exportado pelo `OutboxModule`) alimenta `health.outboxFailed` e `health.outboxStalePending`.
 - Variáveis de ambiente (com defaults):
   - `OUTBOX_WORKER_ENABLED` (default `true`)
   - `OUTBOX_POLL_MS` (default `1000`)
@@ -114,22 +121,31 @@ export class OrderPrismaRepository extends OrderRepository {
   - `OUTBOX_MAX_ATTEMPTS` (default `10`)
   - `OUTBOX_SHUTDOWN_DRAIN_MS` (default `5000`)
   - `OUTBOX_POST_PUBLISH_BACKOFF_MS` (default `100,500,2000` — csv)
+  - `OUTBOX_PUBLISH_CONCURRENCY` (default `8`) — grupos publicados em paralelo por ciclo
+  - `OUTBOX_CLAIM_TIMEOUT_MS` (default `60000`) — idade a partir da qual o reaper devolve um claim
+  - `OUTBOX_STALE_PENDING_MS` (default `60000`) — limite do `health.outboxStalePending`
 
 ### Semântica at-least-once (crítico)
 
 A lógica de publicação respeita três invariantes:
 
-1. **Falha ao publicar no broker:** incrementa `attempts`, grava `lastError`. Se `attempts >= maxAttempts` → `status = FAILED`. Caso contrário permanece `PENDING`.
-2. **Publicou no broker mas falhou ao marcar `PUBLISHED`:** tenta retry inline com backoff (`postPublishBackoffMs`). Se todos falharem, desiste silenciosamente — **sem** incrementar `attempts` (envio foi bem-sucedido). O ciclo seguinte vai re-publicar. Consumidor **precisa deduplicar por `eventId`**.
-3. **Shutdown gracioso:** drena a iteração em curso por até `shutdownDrainMs`, evitando matar uma iteração que acabou de publicar mas ainda não atualizou o status.
+1. **Falha ao publicar no broker:** incrementa `attempts`, grava `lastError`. Se `attempts >= maxAttempts` → `status = FAILED`. Caso contrário volta a `PENDING`.
+2. **Publicou no broker mas falhou ao marcar `PUBLISHED`:** tenta retry inline com backoff (`postPublishBackoffMs`). Se todos falharem, desiste — **sem** incrementar `attempts` (o envio foi bem-sucedido). A linha fica `CLAIMED` até o reaper devolvê-la, depois de `OUTBOX_CLAIM_TIMEOUT_MS`, e então é re-publicada. Consumidor **precisa deduplicar por `eventId`**.
+3. **Shutdown gracioso:** drena a iteração em curso por até `shutdownDrainMs` e devolve a `PENDING` os claims que ainda são desta instância. Se a réplica morrer sem shutdown, o reaper de outra faz isso.
 
-```18:24:repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts
+```27:39:repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts
 /**
- * Lê mensagens PENDING na tabela MessageOutbox e publica no exchange topic.
+ * Publica a MessageOutbox no exchange topic, com várias réplicas do mesmo
+ * serviço lendo a mesma tabela.
  *
- * Semântica assumida: at-least-once. Se a publicação no broker tiver sucesso
- * mas a actualização do estado em BD falhar, a mensagem será re-publicada no
- * próximo ciclo — espera-se que o consumidor deduplique por `eventId`.
+ * Cada ciclo: devolve claims órfãos (reaper), reserva um lote (`CLAIMED`) numa
+ * transação curta e publica fora dela. O lote é dividido em grupos que
+ * compartilham agregado ou fluxo: dentro do grupo a publicação é sequencial,
+ * grupos rodam em paralelo até `OUTBOX_PUBLISH_CONCURRENCY`.
+ *
+ * Semântica: at-least-once. Publicou e falhou ao marcar `PUBLISHED`: a linha
+ * fica `CLAIMED`, o reaper a devolve e ela sai de novo; o consumidor deduplica
+ * por `eventId`.
  */
 ```
 

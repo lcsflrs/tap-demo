@@ -63,11 +63,11 @@ Controle volta ao handler. Retorna `{ id, status, totalInCents, correlationId }`
 
 `OutboxWorkerService` roda a cada `OUTBOX_POLL_MS` ms. Em cada ciclo:
 
-1. `findMany({ where: { status: PENDING }, orderBy: { createdAt: 'asc' }, take: batchSize })`.
-2. Para cada linha:
+1. Devolve a `PENDING` claims órfãos (mais velhos que `OUTBOX_CLAIM_TIMEOUT_MS`) e reserva até `batchSize` linhas `PENDING` como `CLAIMED`, mais antigas primeiro, pulando fluxos que outra réplica tem em mão. Detalhes em [`05-infrastructure-layer.md`](./05-infrastructure-layer.md#outboxworkerservice).
+2. Para cada linha, em grupos por `correlationId`/agregado:
    - `rabbitmq.publish(row.routingKey, envelope)` → envia ao exchange `tap-eda.events`.
-   - Se falhar: incrementa `attempts`, seta `lastError`, marca `FAILED` se excedeu `maxAttempts`. **Mantém** `PENDING` caso contrário.
-   - Se sucesso: marca `status = PUBLISHED`, `publishedAt = now()`. Se **este** update falhar (flake de DB após envio OK), tenta retry inline com `postPublishBackoff` (`100ms, 500ms, 2000ms` por padrão). Persistindo a falha, aceita re-publicação no próximo ciclo — consumidor precisa deduplicar por `eventId`.
+   - Se falhar: incrementa `attempts`, seta `lastError`, marca `FAILED` se excedeu `maxAttempts`, senão volta a `PENDING`. O resto do grupo também volta, sem contar tentativa.
+   - Se sucesso: marca `status = PUBLISHED`, `publishedAt = now()`. Se **este** update falhar (flake de DB após envio OK), tenta retry inline com `postPublishBackoff` (`100ms, 500ms, 2000ms` por padrão). Persistindo a falha, a linha fica `CLAIMED` até o reaper devolvê-la, após `OUTBOX_CLAIM_TIMEOUT_MS`, e é re-publicada — consumidor precisa deduplicar por `eventId`.
 
 ## Passo 8 — RabbitMQ entrega
 

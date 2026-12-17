@@ -108,10 +108,14 @@ model MessageOutbox {
   causationId   String?
   createdAt     DateTime     @default(now())
   publishedAt   DateTime?
+  claimedBy     String?
+  claimedAt     DateTime?
 
   domainEvent PaymentDomainEvent? @relation(fields: [domainEventId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([status, claimedAt])
+  @@index([correlationId, status])
   @@index([correlationId])
   @@index([routingKey])
 }
@@ -126,6 +130,7 @@ model ProcessedInboundEvent {
 
 enum OutboxStatus {
   PENDING
+  CLAIMED
   PUBLISHED
   FAILED
 }

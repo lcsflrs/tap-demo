@@ -53,6 +53,16 @@ type Health {
   """
   dlqDepth: Int
 
+  """
+  Linhas da outbox em FAILED (esgotaram as tentativas; só saem por replay). Null quando a consulta falhou.
+  """
+  outboxFailed: Int
+
+  """
+  Linhas da outbox PENDING, ou CLAIMED, há mais que OUTBOX_STALE_PENDING_MS. Null quando a consulta falhou.
+  """
+  outboxStalePending: Int
+
   """Nome canônico do serviço (ex.: 'order')"""
   service: String!
 
