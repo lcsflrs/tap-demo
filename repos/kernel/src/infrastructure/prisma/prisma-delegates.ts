@@ -1,7 +1,8 @@
-export type OutboxStatus = 'PENDING' | 'PUBLISHED' | 'FAILED';
+export type OutboxStatus = 'PENDING' | 'CLAIMED' | 'PUBLISHED' | 'FAILED';
 
 export const OutboxStatusValues = {
   PENDING: 'PENDING' as const,
+  CLAIMED: 'CLAIMED' as const,
   PUBLISHED: 'PUBLISHED' as const,
   FAILED: 'FAILED' as const,
 };
@@ -54,6 +55,30 @@ export type MessageOutboxDelegate = {
       attempts: number;
     }>
   >;
+  count: (args: {
+    where:
+      | { status: OutboxStatus; createdAt?: { lt: Date } }
+      | {
+          OR: Array<
+            | { status: OutboxStatus; createdAt: { lt: Date } }
+            | { status: OutboxStatus; claimedAt: { lt: Date } }
+          >;
+        };
+  }) => Promise<number>;
+  updateMany: (args: {
+    where: {
+      id?: string | { in: string[] };
+      claimedBy: string;
+      status: OutboxStatus;
+    };
+    data: {
+      status: OutboxStatus;
+      claimedBy: null;
+      claimedAt: null;
+      lastError?: string;
+      attempts?: number;
+    };
+  }) => Promise<{ count: number }>;
   update: (args: {
     where: { id: string };
     data: {
@@ -61,8 +86,19 @@ export type MessageOutboxDelegate = {
       publishedAt?: Date;
       lastError?: string | null;
       attempts?: number;
+      claimedBy?: null;
+      claimedAt?: null;
     };
   }) => Promise<unknown>;
+};
+
+/** SQL cru: o claim usa `FOR UPDATE SKIP LOCKED`, que o Prisma não expõe. */
+export type KernelRawClient = {
+  $queryRawUnsafe: <T = unknown>(
+    query: string,
+    ...values: unknown[]
+  ) => Promise<T>;
+  $executeRawUnsafe: (query: string, ...values: unknown[]) => Promise<number>;
 };
 
 export type ProcessedInboundEventDelegate = {
@@ -77,6 +113,7 @@ export type KernelPrismaTransaction = {
   [key: string]: unknown;
 };
 
-export type KernelPrismaClient = {
+export type KernelPrismaClient = KernelRawClient & {
   messageOutbox: MessageOutboxDelegate;
+  $transaction: <T>(fn: (tx: KernelRawClient) => Promise<T>) => Promise<T>;
 };
