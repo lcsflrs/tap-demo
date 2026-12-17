@@ -9,6 +9,7 @@ import { CompleteOrderHandler } from './commands/complete-order.handler';
 import { FailOrderOnInventoryFailedHandler } from './commands/fail-order-on-inventory-failed.handler';
 import { MarkOrderFailedHandler } from './commands/mark-order-failed.handler';
 import { StartOrderSagaHandler } from './commands/start-order-saga.handler';
+import { TimeoutOrderSagaHandler } from './commands/timeout-order-saga.handler';
 import { InventoryConfirmedSagaConsumer } from './consumers/inventory-confirmed-saga.consumer';
 import { InventoryFailedSagaConsumer } from './consumers/inventory-failed-saga.consumer';
 import { InventoryReleasedSagaConsumer } from './consumers/inventory-released-saga.consumer';
@@ -16,6 +17,11 @@ import { InventoryReservedSagaConsumer } from './consumers/inventory-reserved-sa
 import { OrderCreatedSagaConsumer } from './consumers/order-created-saga.consumer';
 import { PaymentApprovedSagaConsumer } from './consumers/payment-approved-saga.consumer';
 import { PaymentFailedSagaConsumer } from './consumers/payment-failed-saga.consumer';
+import {
+  SAGA_WATCHDOG_CONFIG,
+  SagaWatchdogService,
+  readSagaWatchdogConfig,
+} from './watchdog/saga-watchdog.service';
 
 const HANDLERS = [
   StartOrderSagaHandler,
@@ -25,6 +31,7 @@ const HANDLERS = [
   CompensateOnPaymentFailedHandler,
   CompleteOrderHandler,
   MarkOrderFailedHandler,
+  TimeoutOrderSagaHandler,
 ];
 
 const CONSUMERS = [
@@ -39,6 +46,15 @@ const CONSUMERS = [
 
 @Module({
   imports: [CqrsModule, InfrastructureModule],
-  providers: [DomainEventPublisher, ...HANDLERS, ...CONSUMERS],
+  providers: [
+    DomainEventPublisher,
+    ...HANDLERS,
+    ...CONSUMERS,
+    {
+      provide: SAGA_WATCHDOG_CONFIG,
+      useFactory: () => readSagaWatchdogConfig(process.env),
+    },
+    SagaWatchdogService,
+  ],
 })
 export class SagaModule {}

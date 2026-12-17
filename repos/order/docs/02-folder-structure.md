@@ -32,7 +32,8 @@ repos/order/                       # layout idêntico em payment e inventory
 │   │   │   ├── commands/          # Um handler por transição (`advance-saga-on-*`, `complete-order`, ...)
 │   │   │   ├── consumers/         # Um consumer fino por fato consumido (`*-saga.consumer.ts`)
 │   │   │   ├── inbound-dedupe.ts  # Helper local de dedupe por `inboundEventId`
-│   │   │   └── saga-step-result.ts
+│   │   │   ├── saga-step-result.ts
+│   │   │   └── watchdog/          # `SagaWatchdogService`: varredura periódica que despacha `TimeoutOrderSagaCommand` (gatilho que não vem do broker)
 │   │   └── <contexto>/            # Ex.: `order/`
 │   │       ├── <contexto>.module.ts
 │   │       ├── commands/          # `xxx.handler.ts` com a classe Command + @CommandHandler

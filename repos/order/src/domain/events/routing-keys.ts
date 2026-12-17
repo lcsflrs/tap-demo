@@ -8,6 +8,7 @@ export const ORDER_INVENTORY_RELEASE_REQUESTED_ROUTING_KEY =
   'order.inventory-release-requested';
 export const ORDER_COMPLETED_ROUTING_KEY = 'order.completed';
 export const ORDER_FAILED_ROUTING_KEY = 'order.failed';
+export const ORDER_SAGA_TIMED_OUT_ROUTING_KEY = 'order.saga-timed-out';
 
 export const INVENTORY_RESERVED_ROUTING_KEY = 'inventory.reserved';
 export const INVENTORY_FAILED_ROUTING_KEY = 'inventory.failed';

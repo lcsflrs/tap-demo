@@ -88,6 +88,18 @@ Consumer fino valida o envelope (`parseDomainEventEnvelope`). Envelope inválido
 
 A re-entrega após retry **não** passa pelo exchange principal (evita re-exibir no `realtime`). Idempotência continua garantida pelo dedupe por `eventId`. Procedimento de replay: [`docs/recipes/replay-da-dlq.md`](../../../docs/recipes/replay-da-dlq.md).
 
+## Passo 9c — Participante não responde (só no `order`)
+
+Retry e DLQ cobrem a mensagem que chega e falha; não cobrem o participante que nunca responde. Para isso o `order` tem um gatilho de entrada que não vem do broker: o `SagaWatchdogService` (`application/saga/watchdog/`), no mesmo shape do `OutboxWorkerService` (`setInterval`, uma varredura por vez, drain no shutdown). Ele lista pedidos cujo `sagaStepChangedAt` é anterior a `now - SAGA_TIMEOUT_MS` e despacha um `TimeoutOrderSagaCommand` `@Transactional()` por pedido.
+
+Diferenças em relação a um handler de consumer:
+
+- **Sem `ProcessedInboundEvent`.** Não há `eventId` de entrada. A idempotência vem do agregado: `onSagaTimeout(expiredBefore, maxReemits)` ignora pedido terminal e pedido cujo passo mudou depois do corte da varredura. A versão otimista do `update` cobre a corrida que sobra (`OrderConcurrencyError` é benigno no watchdog).
+- **Sem `causationId`.** O `correlationId` é o do pedido.
+- **Grava só se houve evento.** Varredura sem pedido vencido não escreve nada.
+
+Regras por passo e riscos aceitos: [`docs/servicos-e-eventos.md`](../../../docs/servicos-e-eventos.md#timeout-da-saga-watchdog).
+
 ## Invariantes ponta a ponta
 
 | # | Invariante | Onde é garantido |

@@ -34,3 +34,57 @@ describe('OrderPrismaRepository.update — concorrência otimista', () => {
     expect(order.version).toBe(3);
   });
 });
+
+describe('OrderPrismaRepository.findSagaTimeoutCandidates', () => {
+  function repoWithRows(rows: unknown[]) {
+    const findMany = jest.fn(async () => rows);
+    const repo = new OrderPrismaRepository({
+      tx: { order: { findMany } },
+    } as any);
+    return { repo, findMany };
+  }
+
+  it('busca pedidos vencidos sem confirmação escalada nem outbox pendente', async () => {
+    const { repo, findMany } = repoWithRows([]);
+    const cutoff = new Date('2026-01-01T00:00:00Z');
+
+    await repo.findSagaTimeoutCandidates(cutoff, 25, 3);
+
+    const args = (findMany.mock.calls[0] as any[])[0];
+    expect(args.where).toEqual({
+      status: 'PROCESSING',
+      sagaStep: { not: 'DONE' },
+      sagaStepChangedAt: { lt: cutoff },
+      NOT: [
+        { sagaStep: 'AWAITING_CONFIRM', sagaStepTimeouts: { gt: 3 } },
+        {
+          domainEvents: {
+            some: { outboxMessages: { some: { status: 'PENDING' } } },
+          },
+        },
+      ],
+    });
+    expect(args.orderBy).toEqual({ sagaStepChangedAt: 'asc' });
+    expect(args.take).toBe(25);
+  });
+
+  it('usa o correlationId do pedido e, se nulo, o da outbox', async () => {
+    const { repo } = repoWithRows([
+      { id: 'o-1', correlationId: 'c-1', domainEvents: [] },
+      {
+        id: 'o-2',
+        correlationId: null,
+        domainEvents: [{ outboxMessages: [{ correlationId: 'c-old' }] }],
+      },
+      { id: 'o-3', correlationId: null, domainEvents: [] },
+    ]);
+
+    const result = await repo.findSagaTimeoutCandidates(new Date(), 10, 3);
+
+    expect(result).toEqual([
+      { orderId: 'o-1', correlationId: 'c-1' },
+      { orderId: 'o-2', correlationId: 'c-old' },
+      { orderId: 'o-3', correlationId: null },
+    ]);
+  });
+});

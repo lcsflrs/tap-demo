@@ -34,6 +34,10 @@ model Order {
   correlationId String?
   /// Versão para controle otimista de concorrência no update.
   version       Int              @default(0)
+  /// Quando o sagaStep atual começou; o watchdog expira a partir daqui.
+  sagaStepChangedAt DateTime     @default(now())
+  /// Timeouts já tratados no passo atual (reemissões de confirmação ou de liberação e a escalada); zera na troca de passo.
+  sagaStepTimeouts Int             @default(0)
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
@@ -41,6 +45,7 @@ model Order {
   domainEvents  OrderDomainEvent[]
 
   @@unique([customerId, idempotencyKey])
+  @@index([status, sagaStepChangedAt])
   @@schema("orders")
 }
 
