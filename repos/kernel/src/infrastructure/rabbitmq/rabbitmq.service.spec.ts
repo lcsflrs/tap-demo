@@ -8,6 +8,7 @@ import {
   jest,
   mock,
 } from 'bun:test';
+import { Logger } from '@nestjs/common';
 import type { ConsumeMessage } from 'amqplib';
 import {
   DLQ_NAME,
@@ -28,6 +29,7 @@ type CapturedChannel = {
   consume: MockFn;
   ack: MockFn;
   nack: MockFn;
+  cancel: MockFn;
   on: MockFn;
   listeners: Record<string, (msg: unknown) => void>;
 };
@@ -78,6 +80,7 @@ function makeConfirmChannel(): CapturedChannel {
     consume: jest.fn(async () => ({ consumerTag: 'ctag' })),
     ack: jest.fn(),
     nack: jest.fn(),
+    cancel: jest.fn(async () => ({})),
   };
 }
 
@@ -209,6 +212,117 @@ async function subscribeAndGet(
     },
   };
 }
+
+describe('RabbitmqService shutdown', () => {
+  beforeEach(() => {
+    wrappers = [];
+    confirmChannels = [];
+    process.env.CONSUMER_RETRY_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function deferred() {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it('stopConsuming cancela o consumer e espera o handler em voo dar ack', async () => {
+    const { service } = await bootService();
+    const { channel, deliver, handler } = await subscribeAndGet(service);
+    const gate = deferred();
+    handler.mockImplementation(() => gate.promise);
+    await deliver(makeMsg(envelope()));
+
+    let stopped = false;
+    const stopping = service
+      .stopConsuming(Date.now() + 5000)
+      .then(() => (stopped = true));
+    await new Promise((r) => setImmediate(r));
+
+    expect(channel.cancel).toHaveBeenCalledWith('ctag');
+    expect(stopped).toBe(false);
+    gate.resolve();
+    await stopping;
+    expect(channel.ack).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancela na hora o consumer registrado enquanto o shutdown começava', async () => {
+    const { service } = await bootService();
+    const before = confirmChannels.length;
+    let stopping: Promise<void> | undefined;
+    const subscribing = service.subscribe('q.race', ['a.b'], async () => undefined);
+    // O canal da inscrição já existe; o consume dele dispara o shutdown.
+    const channel = confirmChannels[before];
+    channel.consume.mockImplementation(async () => {
+      stopping = service.stopConsuming(Date.now() + 1000);
+      return { consumerTag: 'ctag-race' };
+    });
+    await subscribing;
+    await stopping;
+
+    expect(channel.cancel).toHaveBeenCalledWith('ctag-race');
+  });
+
+  it('delivery depois do stop não chama o handler nem dá ack/nack', async () => {
+    const { service } = await bootService();
+    const { channel, deliver, handler } = await subscribeAndGet(service);
+
+    await service.stopConsuming(Date.now() + 1000);
+    await deliver(makeMsg(envelope()));
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(channel.ack).not.toHaveBeenCalled();
+    expect(channel.nack).not.toHaveBeenCalled();
+  });
+
+  it('respeita o prazo e avisa quantos handlers ficaram em voo', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { service } = await bootService();
+    const { deliver, handler } = await subscribeAndGet(service);
+    handler.mockImplementation(() => new Promise<void>(() => undefined));
+    await deliver(makeMsg(envelope()));
+
+    const started = Date.now();
+    await service.stopConsuming(Date.now() + 30);
+
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(warn.mock.calls.some((c) => String(c[0]).includes('1 handler'))).toBe(
+      true,
+    );
+  });
+
+  it('ack em canal já fechado é absorvido e o handler sai da contagem', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { service } = await bootService();
+    const { channel, deliver } = await subscribeAndGet(service);
+    channel.ack.mockImplementation(() => {
+      throw new Error('Channel closed');
+    });
+
+    await deliver(makeMsg(envelope()));
+
+    const started = Date.now();
+    await service.stopConsuming(Date.now() + 2000);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it('onApplicationShutdown fecha canais e conexão; dlqDepth vira null', async () => {
+    const { service, publishChannel } = await bootService();
+    await subscribeAndGet(service);
+
+    await service.onApplicationShutdown();
+
+    expect(publishChannel.close).toHaveBeenCalled();
+    expect(wrappers[1].close).toHaveBeenCalled();
+    expect(await service.dlqDepth()).toBeNull();
+  });
+});
 
 describe('RabbitmqService publish', () => {
   beforeEach(() => {
