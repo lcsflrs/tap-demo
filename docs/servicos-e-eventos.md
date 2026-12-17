@@ -1,6 +1,6 @@
 # Serviços, eventos e sagas — tap-eda
 
-> Documento de referência do estado **atual** do monorepo (jun/2026). Descreve
+> Documento de referência do estado **atual** do monorepo (revisado em dez/2026). Descreve
 > como os serviços se relacionam, quais eventos trafegam no broker e como a
 > saga de pedidos é orquestrada.
 
@@ -41,6 +41,7 @@ flowchart LR
   EX --> RT
   PY --> EX
   IV --> EX
+  PT[partner :4007] -.->|outbox ligado, nenhum evento publicado| EX
   end
 ```
 
@@ -70,26 +71,29 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 | **auth** | 4006 (+ gRPC 50053) | `auth` | Identity síncrono (OTP email + Google). Sem RabbitMQ/outbox (ADR-007) | CQRS + gRPC sync |
 | **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, simula reserva/confirmação/liberação de estoque (~85% sucesso na reserva) | DDD + CQRS + Outbox |
 | **realtime** | 4005 | — | Fan-out read-only. Consome **todos** os eventos (`#`) e expõe via GraphQL Subscription `domainEvents`. Também faz health poll dos demais serviços | PubSub + WS |
+| **partner** | 4007 (gRPC 50055 reservada) | `partner` | Partner, Operation, Bar e roster, fora da saga de Order (ADR-009). **Scaffold + domínio + persistência, sem transporte:** o GraphQL só expõe `health`, o `EntrypointModule` está vazio e o gRPC não está ligado. Os handlers (`provisionPartner`, `provisionPartnerSeller`, `createEstablishment`, `createBar`) existem e são testados, mas só são chamados internamente | DDD + CQRS + Outbox |
+
+O andamento do `partner` e os gates P-01 a P-05 ficam em
+[`docs/partner/operation-bar-progress.md`](./partner/operation-bar-progress.md).
+O wallet (cartão e preferência) é síncrono e vive no `payment`
+([ADR-008](./adr/ADR-008-payment-wallet-sync.md)); o `auth` não usa broker nem
+outbox ([ADR-007](./adr/ADR-007-auth-identity-sync.md)).
 
 ### Serviços planejados mas ainda não implementados
 
-- **partner** — bounded context planejado para Partner, Operation, Bar e roster.
-  Terá HTTP/GraphQL de health/dev em `:4007`, gRPC em `:50055`, schema
-  PostgreSQL `partner` e saída de fatos selecionados via Transactional Outbox.
-  Commands/queries serão síncronos e o serviço não participará da saga de
-  Order. A execução está condicionada aos gates P-01 a P-05 do
-  [ADR-009](./adr/ADR-009-partner-operation-bar.md); nenhum evento de `partner`
-  integra ainda o catálogo implantado abaixo.
 - **notification** — mencionado no README original; ainda não existe em `repos/`.
 
 ### Scripts de desenvolvimento (raiz)
 
 ```bash
+bun dev:all         # todos os serviços (hot-reload)
 bun dev:api         # api-gateway
 bun dev:order       # order
 bun dev:payment     # payment
 bun dev:inventory   # inventory
 bun dev:realtime    # realtime
+bun dev:auth        # auth
+bun dev:partner     # partner
 bun dev:webclient   # frontend
 ```
 
@@ -174,6 +178,20 @@ filtrar por `eventId` se necessário.
 | `inventory.failed` | Fato | Reserva falhou (simulado ~15%) |
 | `inventory.confirmed` | Fato | Estoque confirmado após pagamento |
 | `inventory.released` | Fato | Estoque liberado (compensação) |
+
+### Eventos declarados pelo `partner` (ainda não publicados)
+
+O domínio do `partner` declara estas routing keys em
+`repos/partner/src/domain/events/routing-keys.ts`, mas nenhum handler as publica
+hoje e nenhum serviço as consome. Ficam aqui para que ninguém crie chaves
+conflitantes.
+
+| Routing key | Tipo | Quando (no domínio) |
+|-------------|------|--------|
+| `operation.seller-selected` | Fato | Operation seleciona o Seller inicial |
+| `bar.activated-for-charging` | Fato | Bar fica apto a cobrar |
+| `operation.worker-access-activated` | Fato | Worker ganha acesso operacional |
+| `operation.worker-access-deactivated` | Fato | Worker perde acesso operacional |
 
 ---
 
@@ -309,6 +327,7 @@ order.inventory-released-saga.consumer
 | `inventory.released` | inventory | order (saga: `MarkOrderFailed`), realtime |
 | `order.completed` | order | realtime |
 | `order.failed` | order | realtime |
+| `operation.*`, `bar.*` (declarados) | partner | nenhum — ainda não publicados |
 
 Cada consumidor de domínio usa uma **fila durável** com binding na routing key
 específica. O `realtime` usa fila **efêmera** (`autoDelete`, binding `#`) por
@@ -324,10 +343,12 @@ instância — não acumula backlog.
 repos/order/src/application/
   order/commands/create-order.handler.ts     ← entrada GraphQL
   saga/
-    consumers/                               ← 8 consumers (fino: parse → commandBus)
+    consumers/                               ← 7 consumers (fino: parse → commandBus)
     commands/                                ← 7 handlers de saga
     inbound-dedupe.ts                        ← dedupe por eventId
-  @shared/domain-event.publisher.ts          ← outbox transacional
+
+repos/kernel/src/application/@shared/
+  domain-event.publisher.ts                  ← outbox transacional (@tap/kernel)
 
 repos/order/src/domain/
   model/order.aggregate.ts                   ← transições de sagaStep + eventos
@@ -342,6 +363,15 @@ repos/order/src/domain/
 | inventory | `order-inventory-reservation-requested.consumer.ts` | `reserve-inventory.handler.ts` |
 | inventory | `order-inventory-confirmation-requested.consumer.ts` | `confirm-inventory.handler.ts` |
 | inventory | `order-inventory-release-requested.consumer.ts` | `release-inventory.handler.ts` |
+
+### Fora da saga (`auth`, `partner`)
+
+```
+repos/auth/src/application/auth/commands/   ← OTP por e-mail e login Google (gRPC :50053, sem broker)
+repos/partner/src/application/              ← provisionPartner, provisionPartnerSeller,
+                                               createEstablishment, createBar (sem transporte)
+repos/partner/src/domain/events/            ← routing keys declaradas, não publicadas
+```
 
 ### Fan-out (`realtime`)
 
