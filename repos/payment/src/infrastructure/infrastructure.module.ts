@@ -16,6 +16,12 @@ import { CardTokenizationGateway } from 'src/domain/repositories/card-tokenizati
 import { PaymentRepository } from 'src/domain/repositories/payment.repository';
 import { WalletRepository } from 'src/domain/repositories/wallet.repository';
 import { IopayCardTokenizationGateway } from './iopay/iopay-card-tokenization.gateway';
+import { PaymentGateway } from 'src/domain/repositories/payment.gateway';
+import {
+  FAKE_GATEWAY_CONFIG,
+  FakePaymentGateway,
+  fakeGatewayConfigFromEnv,
+} from './payment-gateway/fake-payment.gateway';
 import { PaymentPrismaRepository } from './repositories/payment-prisma.repository';
 import { WalletPrismaRepository } from './repositories/wallet-prisma.repository';
 import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
@@ -31,6 +37,17 @@ import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
       provide: CardTokenizationGateway,
       useExisting: IopayCardTokenizationGateway,
     },
+    {
+      provide: FAKE_GATEWAY_CONFIG,
+      useFactory: () => fakeGatewayConfigFromEnv(),
+    },
+    {
+      provide: FakePaymentGateway,
+      useFactory: (config: ReturnType<typeof fakeGatewayConfigFromEnv>) =>
+        new FakePaymentGateway(config),
+      inject: [FAKE_GATEWAY_CONFIG],
+    },
+    { provide: PaymentGateway, useExisting: FakePaymentGateway },
     PrismaDomainEventStore,
     PrismaOutbox,
     PrismaProcessedInboundEventRepository,
@@ -49,6 +66,7 @@ import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
     PaymentRepository,
     WalletRepository,
     CardTokenizationGateway,
+    PaymentGateway,
     DomainEventStore,
     Outbox,
     ProcessedInboundEventRepository,
