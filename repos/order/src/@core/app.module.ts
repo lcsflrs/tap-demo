@@ -9,6 +9,7 @@ import { ClsModule } from 'nestjs-cls';
 import { join } from 'path';
 import {
   AllExceptionsFilter,
+  OutboxModule,
   RabbitmqModule,
 } from '@tap/kernel/infrastructure';
 import { PrismaClient } from '../../generated/prisma/client';
@@ -19,6 +20,8 @@ import { HealthResolver } from './health.resolver';
 
 @Module({
   imports: [
+    // OutboxHealth do HealthResolver; mesma instância do InfrastructureModule.
+    OutboxModule,
     ClsModule.forRoot({
       global: true,
       plugins: [
