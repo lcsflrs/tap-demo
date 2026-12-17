@@ -1,6 +1,6 @@
 # ADR-009 — Serviço `partner` para Operation + Bar
 
-**Status:** Aceito — execução condicionada aos gates P-01 a P-05
+**Status:** Aceito — execução condicionada aos gates P-01 a P-05. O serviço já existe como scaffold + domínio + persistência, sem transporte; o andamento fica em [`operation-bar-progress.md`](../partner/operation-bar-progress.md)
 
 ## Contexto
 
@@ -9,7 +9,7 @@ Bars e o roster operacional. O modelo aprovado mantém Partner como proprietári
 de negócio, Seller em payment, identidade em auth, Ficha/Order em order e oferta
 em inventory. `EVENT` e Ticketing ficam reservados para uma fatia futura.
 
-O monorepo ainda não possui o serviço `partner` nem as fundações de Partner,
+Quando esta decisão foi tomada, o monorepo não possuía o serviço `partner` nem as fundações de Partner,
 relação Partner–Seller, resolução de Seller, identidade de Worker e claim do
 ator Partner. Esses contratos são gates de entrada, não pontos de extensão para
 fixtures ou configuração estática em produção.

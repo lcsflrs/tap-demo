@@ -6,15 +6,52 @@ Cada US é autocontida e escrita para ser entregue a um agente como entrada para
 
 ---
 
+## Status
+
+Fonte única de status das US. A evidência aponta para o código ou o documento que comprova o estado. Atualize esta tabela ao concluir uma US; não marque status dentro de cada arquivo de US.
+
+Legenda: **Feito** (critérios de aceite atendidos), **Parcial** (parte do escopo entregue), **Aberto** (não iniciado no código).
+
+| US | Status | Evidência |
+|---|---|---|
+| US-01 | Feito | [`repos/kernel/src/infrastructure/prisma/prisma.service.ts`](../../repos/kernel/src/infrastructure/prisma/prisma.service.ts) substituiu o `PrismaService` do `order`, sem o código de debug |
+| US-02 | Feito | `start:prod` em [`repos/order/package.json`](../../repos/order/package.json) e [`repos/payment/package.json`](../../repos/payment/package.json) aponta para `dist/src/@core/main.js`, com `rootDir` fixo no `tsconfig.build.json`. O CI não roda o `start:prod` |
+| US-03 | Feito | `"test": "bun test --pass-with-no-tests"` nos `package.json` dos serviços; `bun run test` passa na raiz ([`package.json`](../../package.json)) |
+| US-04 | Feito | `workspaces` em [`package.json`](../../package.json) e um único [`bun.lock`](../../bun.lock) na raiz |
+| US-05 | Feito | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) e o badge no [`README.md`](../../README.md). O CI roda em pull requests e em push na `main`, não em push na `develop` |
+| US-06 | Feito | [`compose.yaml`](../../compose.yaml), [`scripts/db-migrate.sh`](../../scripts/db-migrate.sh), [`scripts/db-reset.sh`](../../scripts/db-reset.sh) |
+| US-07 | Feito | [`repos/kernel/README.md`](../../repos/kernel/README.md) e [`docs/adr/ADR-004-kernel-compartilhado.md`](../../docs/adr/ADR-004-kernel-compartilhado.md); nenhum `.ts` idêntico entre `order`, `payment` e `inventory` |
+| US-08 | Feito | [`repos/contracts/scripts/generate.mjs`](../../repos/contracts/scripts/generate.mjs) e `contracts:verify` no [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) |
+| US-09 | Feito | [`docs/adr/README.md`](../../docs/adr/README.md): ADR-001 a ADR-006 com status explícito |
+| US-10 | Feito | [`repos/order/docs/08-recipes.md`](../../repos/order/docs/08-recipes.md) ("importe, não copie") e [`docs/recipes/novo-servico-participante.md`](../../docs/recipes/novo-servico-participante.md) |
+| US-11 | Feito | [`repos/kernel/src/infrastructure/rabbitmq/retry-topology.ts`](../../repos/kernel/src/infrastructure/rabbitmq/retry-topology.ts) e [`scripts/verify-dlq.sh`](../../scripts/verify-dlq.sh). Fila antiga sem DLX precisa ser recriada à mão |
+| US-12 | Aberto | Nenhum timeout de saga em [`repos/order/src/application/saga/`](../../repos/order/src/application/saga/) |
+| US-13 | Aberto | [`repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts`](../../repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts) lê `PENDING` com `findMany`, sem `SKIP LOCKED` |
+| US-20 | Aberto | Sem porta `PaymentGateway` nem `IndeterminateOutcomeError` em [`repos/payment/src/`](../../repos/payment/src/) |
+| US-21 | Parcial | Só [`repos/api-gateway/src/infrastructure/entrypoint/wallet.resolver.ts`](../../repos/api-gateway/src/infrastructure/entrypoint/wallet.resolver.ts) tem guard |
+| US-22 | Aberto | [`repos/order/src/application/order/commands/create-order.handler.ts`](../../repos/order/src/application/order/commands/create-order.handler.ts) usa o preço enviado pelo cliente |
+| US-23 | Aberto | Fallback `dev-auth-jwt-secret-change-me` em [`repos/auth/src/application/auth/services/auth-jwt.service.ts`](../../repos/auth/src/application/auth/services/auth-jwt.service.ts) e OTP fixo `123456` em [`repos/auth/src/application/auth/services/otp.service.ts`](../../repos/auth/src/application/auth/services/otp.service.ts) |
+| US-24 | Aberto | `'graphql-ws': true` sem `onConnect` em [`repos/realtime/src/@core/app.module.ts`](../../repos/realtime/src/@core/app.module.ts) |
+| US-25 | Parcial | `persistent: true` só nas publicações de retry e DLQ de [`repos/kernel/src/infrastructure/rabbitmq/rabbitmq.service.ts`](../../repos/kernel/src/infrastructure/rabbitmq/rabbitmq.service.ts) |
+| US-26 | Aberto | Nenhum `enableShutdownHooks` nos `main.ts` (ex.: [`repos/order/src/@core/main.ts`](../../repos/order/src/@core/main.ts)) |
+| US-27 | Aberto | Nenhum `deleteMany` de outbox, dedupe, event store ou OTP; ver [`repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts`](../../repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts) |
+| US-28 | Aberto | [`repos/kernel/src/infrastructure/processed-inbound/prisma-processed-inbound-event.repository.ts`](../../repos/kernel/src/infrastructure/processed-inbound/prisma-processed-inbound-event.repository.ts) ainda captura `P2002` |
+| US-29 | Aberto | `Math.random() >= 0.15` em [`repos/inventory/src/application/inventory/commands/reserve-inventory.handler.ts`](../../repos/inventory/src/application/inventory/commands/reserve-inventory.handler.ts) |
+| US-30 | Aberto | Checkout pelo backend legado em [`repos/webclient/src/shared/api/tap/client.ts`](../../repos/webclient/src/shared/api/tap/client.ts) (`VITE_TAP_API_URL`) |
+| US-31 | Parcial | [`docs/servicos-e-eventos.md`](../../docs/servicos-e-eventos.md), serviço `migrate` do [`compose.yaml`](../../compose.yaml) e [`.gitattributes`](../../.gitattributes). Falta rodar a skill `doc-cleanup` sobre `docs/` |
+| US-14 a US-19 | Aberto | Sem US detalhada |
+
+---
+
 ## Tier 0 — Desbloqueio
 
 Itens pequenos o bastante para dispensar US formal. Recomendado entregar como um lote único.
 
-| # | Item | Status |
-|---|---|---|
-| US-01 | Remover a instrumentação de debug do `PrismaService` do `order` (`fetch` para `127.0.0.1:7729` no `onModuleInit`, com dois `$queryRaw` no catálogo do Postgres) | Concluída: o `PrismaService` do `order` foi substituído pelo do `@tap/kernel`, que não tem o código de debug |
-| US-02 | Corrigir metadados de pacote: `repos/order/package.json` com `"name": "api-gateway"`; `start:prod` apontando para `dist/src/@core/main.js` quando o build emite `dist/@core/main.js` (order e api-gateway) | Concluída: o `name` do `order` está correto. `order` e `payment` compilam também `generated/` (Prisma Client), então o build emite `dist/src/@core/main.js`, para onde o `start:prod` deles aponta (com `rootDir` fixado no `tsconfig.build.json`). `api-gateway` e `realtime` emitem `dist/@core/main.js`. Validado à mão até o bootstrap do Nest; o CI não roda o `start:prod` |
-| US-03 | Fazer `bun run test` passar nos 5 serviços Nest: `--passWithNoTests` onde não há testes, remover os `test:e2e` que apontam para `test/jest-e2e.json` inexistente, e resolver o import de `bun` em `repos/inventory/src/domain/@shared/id.ts` que quebra a suíte sob Jest | Concluída: os serviços rodam `bun test --pass-with-no-tests`, não há mais `test:e2e` e `bun run test` passa na raiz |
+| # | Item |
+|---|---|
+| US-01 | Remover a instrumentação de debug do `PrismaService` do `order` (`fetch` para `127.0.0.1:7729` no `onModuleInit`, com dois `$queryRaw` no catálogo do Postgres) |
+| US-02 | Corrigir metadados de pacote: `repos/order/package.json` com `"name": "api-gateway"`; `start:prod` apontando para `dist/src/@core/main.js` quando o build emite `dist/@core/main.js` (order e api-gateway) |
+| US-03 | Fazer `bun run test` passar nos 5 serviços Nest: `--passWithNoTests` onde não há testes, remover os `test:e2e` que apontam para `test/jest-e2e.json` inexistente, e resolver o import de `bun` em `repos/inventory/src/domain/@shared/id.ts` que quebra a suíte sob Jest |
 
 ---
 
