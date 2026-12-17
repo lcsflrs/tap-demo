@@ -25,7 +25,7 @@ Legenda: **Feito** (critérios de aceite atendidos), **Parcial** (parte do escop
 | US-09 | Feito | [`docs/adr/README.md`](../../docs/adr/README.md): ADR-001 a ADR-006 com status explícito |
 | US-10 | Feito | [`repos/order/docs/08-recipes.md`](../../repos/order/docs/08-recipes.md) ("importe, não copie") e [`docs/recipes/novo-servico-participante.md`](../../docs/recipes/novo-servico-participante.md) |
 | US-11 | Feito | [`repos/kernel/src/infrastructure/rabbitmq/retry-topology.ts`](../../repos/kernel/src/infrastructure/rabbitmq/retry-topology.ts) e [`scripts/verify-dlq.sh`](../../scripts/verify-dlq.sh). Fila antiga sem DLX precisa ser recriada à mão |
-| US-12 | Aberto | Nenhum timeout de saga em [`repos/order/src/application/saga/`](../../repos/order/src/application/saga/) |
+| US-12 | Feito | [`SagaWatchdogService`](../../repos/order/src/application/saga/watchdog/saga-watchdog.service.ts) e [`onSagaTimeout`](../../repos/order/src/domain/model/order.aggregate.ts); regras em [`servicos-e-eventos.md`](../servicos-e-eventos.md#timeout-da-saga-watchdog). Critério 8 verificado em e2e manual; entrega ao webclient via realtime não observada |
 | US-13 | Aberto | [`repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts`](../../repos/kernel/src/infrastructure/outbox/outbox-worker.service.ts) lê `PENDING` com `findMany`, sem `SKIP LOCKED` |
 | US-20 | Aberto | Sem porta `PaymentGateway` nem `IndeterminateOutcomeError` em [`repos/payment/src/`](../../repos/payment/src/) |
 | US-21 | Parcial | Só [`repos/api-gateway/src/infrastructure/entrypoint/wallet.resolver.ts`](../../repos/api-gateway/src/infrastructure/entrypoint/wallet.resolver.ts) tem guard |
