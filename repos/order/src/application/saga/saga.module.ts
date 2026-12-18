@@ -10,6 +10,7 @@ import { FailOrderOnInventoryFailedHandler } from './commands/fail-order-on-inve
 import { MarkOrderFailedHandler } from './commands/mark-order-failed.handler';
 import { StartOrderSagaHandler } from './commands/start-order-saga.handler';
 import { TimeoutOrderSagaHandler } from './commands/timeout-order-saga.handler';
+import { SagaTransitionMonitor } from './saga-transition-monitor';
 import { InventoryConfirmedSagaConsumer } from './consumers/inventory-confirmed-saga.consumer';
 import { InventoryFailedSagaConsumer } from './consumers/inventory-failed-saga.consumer';
 import { InventoryReleasedSagaConsumer } from './consumers/inventory-released-saga.consumer';
@@ -48,6 +49,7 @@ const CONSUMERS = [
   imports: [CqrsModule, InfrastructureModule],
   providers: [
     DomainEventPublisher,
+    SagaTransitionMonitor,
     ...HANDLERS,
     ...CONSUMERS,
     {

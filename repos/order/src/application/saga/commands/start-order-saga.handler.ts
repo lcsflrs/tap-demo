@@ -8,6 +8,7 @@ import { OrderRepository } from 'src/domain/repositories/order.repository';
 import { DomainEventPublisher } from '@tap/kernel/application';
 import { skipDuplicateInbound } from '../inbound-dedupe';
 import { SagaStepResult } from '../saga-step-result';
+import { SagaTransitionMonitor } from '../saga-transition-monitor';
 
 const PRODUCER = 'order-service';
 
@@ -29,6 +30,7 @@ export class StartOrderSagaHandler implements ICommandHandler<
     private readonly orderRepository: OrderRepository,
     private readonly domainEventPublisher: DomainEventPublisher,
     private readonly processedInbound: ProcessedInboundEventRepository,
+    private readonly transitions: SagaTransitionMonitor,
   ) {}
 
   @Transactional()
@@ -47,7 +49,20 @@ export class StartOrderSagaHandler implements ICommandHandler<
       throw new NotFoundException(`Order ${command.orderId} not found`);
     }
 
-    order.requestInventoryReservation();
+    const transition = order.requestInventoryReservation();
+    if (!transition.applied) {
+      this.transitions.ignored(transition, {
+        eventType: ORDER_CREATED_ROUTING_KEY,
+        orderId: command.orderId,
+        correlationId: command.correlationId,
+        eventId: command.inboundEventId,
+      });
+      return {
+        orderId: command.orderId,
+        correlationId: command.correlationId,
+        publishedCount: 0,
+      };
+    }
     await this.orderRepository.update(order);
 
     const { correlationId, publishedCount } =

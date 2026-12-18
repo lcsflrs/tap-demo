@@ -110,7 +110,12 @@ describe('Order aggregate — saga orquestrada', () => {
       order.pullDomainEvents();
       advanceOrderToStep(order, OrderSagaStep.AWAITING_PAYMENT);
 
-      order.onInventoryReserved();
+      expect(order.onInventoryReserved()).toEqual({
+        applied: false,
+        reason: 'UNEXPECTED_STEP',
+        sagaStep: OrderSagaStep.AWAITING_PAYMENT,
+        status: OrderStatus.PROCESSING,
+      });
 
       const events = order.pullDomainEvents();
       expect(events).toHaveLength(0);
@@ -124,7 +129,12 @@ describe('Order aggregate — saga orquestrada', () => {
       order.pullDomainEvents();
       advanceOrderToStep(order, OrderSagaStep.AWAITING_CONFIRM);
 
-      order.onPaymentApproved();
+      expect(order.onPaymentApproved()).toEqual({
+        applied: false,
+        reason: 'UNEXPECTED_STEP',
+        sagaStep: OrderSagaStep.AWAITING_CONFIRM,
+        status: OrderStatus.PROCESSING,
+      });
 
       const events = order.pullDomainEvents();
       expect(events).toHaveLength(0);
@@ -139,7 +149,12 @@ describe('Order aggregate — saga orquestrada', () => {
 
       expect(order.sagaStep).toBe(OrderSagaStep.AWAITING_RESERVE);
 
-      order.onPaymentApproved();
+      expect(order.onPaymentApproved()).toEqual({
+        applied: false,
+        reason: 'UNEXPECTED_STEP',
+        sagaStep: OrderSagaStep.AWAITING_RESERVE,
+        status: OrderStatus.PROCESSING,
+      });
 
       const events = order.pullDomainEvents();
       expect(events).toHaveLength(0);
@@ -152,7 +167,12 @@ describe('Order aggregate — saga orquestrada', () => {
       order.pullDomainEvents();
       advanceOrderToStep(order, OrderSagaStep.AWAITING_PAYMENT);
 
-      order.onInventoryConfirmed();
+      expect(order.onInventoryConfirmed()).toEqual({
+        applied: false,
+        reason: 'UNEXPECTED_STEP',
+        sagaStep: OrderSagaStep.AWAITING_PAYMENT,
+        status: OrderStatus.PROCESSING,
+      });
 
       const events = order.pullDomainEvents();
       expect(events).toHaveLength(0);
@@ -167,7 +187,12 @@ describe('Order aggregate — saga orquestrada', () => {
       order.onInventoryConfirmed();
       order.pullDomainEvents();
 
-      order.onInventoryReserved();
+      expect(order.onInventoryReserved()).toEqual({
+        applied: false,
+        reason: 'TERMINAL',
+        sagaStep: OrderSagaStep.DONE,
+        status: OrderStatus.COMPLETED,
+      });
 
       expect(order.pullDomainEvents()).toHaveLength(0);
     });
@@ -179,7 +204,10 @@ describe('Order aggregate — saga orquestrada', () => {
       order.onInventoryConfirmed();
       order.pullDomainEvents();
 
-      order.onPaymentFailed('late');
+      expect(order.onPaymentFailed('late')).toMatchObject({
+        applied: false,
+        reason: 'TERMINAL',
+      });
 
       expect(order.pullDomainEvents()).toHaveLength(0);
     });
@@ -193,9 +221,41 @@ describe('Order aggregate — saga orquestrada', () => {
       order.onInventoryFailed('no stock');
       order.pullDomainEvents();
 
-      order.onPaymentApproved();
+      expect(order.onPaymentApproved()).toEqual({
+        applied: false,
+        reason: 'TERMINAL_FAILED',
+        sagaStep: OrderSagaStep.DONE,
+        status: OrderStatus.FAILED,
+      });
 
       expect(order.pullDomainEvents()).toHaveLength(0);
+    });
+  });
+
+  describe('ORD-AGG-13 — transição aplicada devolve applied', () => {
+    it('cada passo do caminho feliz devolve { applied: true }', () => {
+      const order = createTestOrder();
+      expect(order.requestInventoryReservation()).toEqual({ applied: true });
+      expect(order.onInventoryReserved()).toEqual({ applied: true });
+      expect(order.onPaymentApproved()).toEqual({ applied: true });
+      expect(order.onInventoryConfirmed()).toEqual({ applied: true });
+    });
+
+    it('compensação devolve applied em onPaymentFailed e onInventoryReleased', () => {
+      const order = createTestOrder();
+      advanceOrderToStep(order, OrderSagaStep.AWAITING_PAYMENT);
+      expect(order.onPaymentFailed('card')).toEqual({ applied: true });
+      expect(order.onInventoryReleased()).toEqual({ applied: true });
+    });
+
+    it('onInventoryFailed aplicado e depois ignorado como terminal falho', () => {
+      const order = createTestOrder();
+      order.requestInventoryReservation();
+      expect(order.onInventoryFailed('x')).toEqual({ applied: true });
+      expect(order.onInventoryFailed('x')).toMatchObject({
+        applied: false,
+        reason: 'TERMINAL_FAILED',
+      });
     });
   });
 
