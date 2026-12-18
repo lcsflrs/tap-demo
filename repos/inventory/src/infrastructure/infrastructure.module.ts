@@ -11,13 +11,24 @@ import {
   PrismaOutbox,
   PrismaProcessedInboundEventRepository,
   RabbitmqModule,
+  RetentionModule,
+  outboxPublishedRetention,
+  processedInboundRetention,
 } from '@tap/kernel/infrastructure';
 import { InventoryReservationRepository } from 'src/domain/repositories/inventory-reservation.repository';
 import { InventoryReservationPrismaRepository } from './repositories/inventory-reservation-prisma.repository';
 import { InventoryPrismaModule } from './prisma/prisma-kernel.module';
 
 @Module({
-  imports: [InventoryPrismaModule, RabbitmqModule, OutboxModule],
+  imports: [
+    InventoryPrismaModule,
+    RabbitmqModule,
+    OutboxModule,
+    RetentionModule.forRoot([
+      outboxPublishedRetention,
+      processedInboundRetention,
+    ]),
+  ],
   providers: [
     { provide: DOMAIN_EVENT_DELEGATE, useValue: 'inventoryDomainEvent' },
     InventoryReservationPrismaRepository,

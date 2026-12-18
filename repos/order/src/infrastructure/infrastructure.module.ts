@@ -11,13 +11,24 @@ import {
   PrismaOutbox,
   PrismaProcessedInboundEventRepository,
   RabbitmqModule,
+  RetentionModule,
+  outboxPublishedRetention,
+  processedInboundRetention,
 } from '@tap/kernel/infrastructure';
 import { OrderRepository } from 'src/domain/repositories/order.repository';
 import { OrderPrismaRepository } from './repositories/order-prisma.repository';
 import { OrderPrismaModule } from './prisma/prisma-kernel.module';
 
 @Module({
-  imports: [OrderPrismaModule, RabbitmqModule, OutboxModule],
+  imports: [
+    OrderPrismaModule,
+    RabbitmqModule,
+    OutboxModule,
+    RetentionModule.forRoot([
+      outboxPublishedRetention,
+      processedInboundRetention,
+    ]),
+  ],
   providers: [
     { provide: DOMAIN_EVENT_DELEGATE, useValue: 'orderDomainEvent' },
     OrderPrismaRepository,

@@ -6,6 +6,8 @@ import {
   PrismaDomainEventStore,
   PrismaOutbox,
   RabbitmqModule,
+  RetentionModule,
+  outboxPublishedRetention,
 } from '@tap/kernel/infrastructure';
 import { PartnerDirectory } from 'src/domain/repositories/partner-directory';
 import { PartnerSellerDirectory } from 'src/domain/repositories/partner-seller-directory';
@@ -22,7 +24,13 @@ import { PartnerSellerPrismaDirectory } from './repositories/partner-seller-pris
 import { PartnerSellerPrismaRepository } from './repositories/partner-seller-prisma.repository';
 
 @Module({
-  imports: [PartnerPrismaModule, RabbitmqModule, OutboxModule],
+  imports: [
+    PartnerPrismaModule,
+    RabbitmqModule,
+    OutboxModule,
+    // Sem ProcessedInboundEvent: o partner não consome eventos.
+    RetentionModule.forRoot([outboxPublishedRetention]),
+  ],
   providers: [
     { provide: DOMAIN_EVENT_DELEGATE, useValue: 'partnerDomainEvent' },
     OperationPrismaRepository,
