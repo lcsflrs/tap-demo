@@ -41,6 +41,8 @@ export abstract class OrderRepository {
   /** Grava só se a versão persistida ainda for `order.version`; senão lança `OrderConcurrencyError`. */
   abstract update(order: Order): Promise<void>;
   abstract findById(id: Id): Promise<Order | null>;
+  /** `customerId` gravado de cada pedido encontrado, por id (sem os itens). */
+  abstract findCustomerIds(ids: Id[]): Promise<Map<string, string>>;
   /**
    * Pedidos não-terminais cujo passo começou antes de `cutoff`, mais antigos
    * primeiro. Exclui `AWAITING_CONFIRM` já escalado e pedidos com mensagem

@@ -123,6 +123,22 @@ describe('CreateOrderHandler — idempotência', () => {
     expect(publisher.publishFrom).toHaveBeenCalledTimes(1);
   });
 
+  it('a mesma chave de outro cliente cria outro pedido, sem replay nem 409 (US-21)', async () => {
+    const deA = await handler.execute(
+      new CreateOrderCommand(input({ idempotencyKey: KEY })),
+    );
+    const deB = await handler.execute(
+      new CreateOrderCommand(input({ customerId: 2002, idempotencyKey: KEY })),
+    );
+
+    expect(deB.id).not.toBe(deA.id);
+    expect(repo.save).toHaveBeenCalledTimes(2);
+    expect(repo.findByIdempotencyKey.mock.calls.map((c) => c[0])).toEqual([
+      '1001',
+      '2002',
+    ]);
+  });
+
   it('a mesma chave com outro carrinho é rejeitada com 409', async () => {
     await handler.execute(
       new CreateOrderCommand(input({ idempotencyKey: KEY })),

@@ -13,11 +13,13 @@ import {
   OrderStatus,
 } from '../../application/order/dto/order.model';
 
+/** `customerId` vem do JWT, nunca do input (US-21). */
 export function mapCreateOrderInputToProto(
+  customerId: number,
   input: CreateOrderInput,
 ): CreateOrderRequest {
   return {
-    customerId: input.customerId,
+    customerId,
     shopId: input.shopId,
     installments: input.installments,
     idempotencyKey: input.idempotencyKey ?? undefined,

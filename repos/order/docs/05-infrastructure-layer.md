@@ -216,6 +216,10 @@ Replay manual a partir da DLQ: [`docs/recipes/replay-da-dlq.md`](../../../docs/r
 - Mesmo padrão dos resolvers GraphQL: delega a `CommandBus` / `QueryBus`.
 - Contrato em `repos/contracts/proto/order/v1/order.proto`.
 - `GrpcExceptionFilter` traduz `BadRequestException` / `NotFoundException` para status gRPC.
+- **Dono (US-21).** `GetOrderById` e `GetEventTimeline` recebem `customer_id`, que o gateway tira do JWT. O controller monta sempre o escopo `{ kind: 'customer', customerId }` e nega quando o id não é inteiro > 0. Pedido de outro cliente responde o mesmo `NOT_FOUND` (`Order <id> not found`) de um id inexistente. A timeline só devolve entradas quando todos os `orderId` delas são do cliente; caso contrário, `[]`. `CreateOrder` recusa `customer_id` ≤ 0.
+- O GraphQL de debug (`:4002`) usa o escopo `{ kind: 'any' }`, sem checagem de dono: fica protegido só pelo bind de rede.
+- **Bind de rede.** `HOST` (listen do GraphQL) e `ORDER_GRPC_URL` têm default `127.0.0.1`: só processos da máquina (o gateway) alcançam o `order`, porque nenhum dos dois autentica o chamador. Expor na rede exige pedir `0.0.0.0` explicitamente, e o boot avisa (`warn`) quando o bind não é loopback. Um `.env` local antigo com `ORDER_GRPC_URL=0.0.0.0:50052` continua abrindo a porta: troque por `127.0.0.1`. Clientes (`ORDER_GRPC_URL` do gateway, `ORDER_GRAPHQL_URL` do realtime) de preferência apontam para `127.0.0.1`; `localhost` funciona com grpc-js e o `fetch` do Node, que tentam todos os endereços, mas pode resolver primeiro para `::1`.
+- **Deploy da US-21.** Suba o gateway antes do order: o order antigo ignora o `customer_id` novo, mas o order novo nega toda leitura que chegue sem ele. Pedidos criados antes, com `customerId` aleatório do webclient, não são lidos por nenhum usuário real. Um webclient antigo que ainda envia `customerId` diferente do token recebe 403 até atualizar.
 
 ### Resolvers GraphQL
 

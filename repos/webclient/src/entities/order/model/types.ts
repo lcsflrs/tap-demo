@@ -13,15 +13,13 @@ export type OrderItemForm = {
 
 /** Payload validado do formulário, pronto para envio ao backend */
 export type OrderFormPayload = {
-  customerId: number;
   shopId: number;
   items: OrderItemForm[];
   installments: 1 | 2 | 3;
 };
 
-/** Espelha `CreateOrderInput` do schema GraphQL */
+/** Espelha `CreateOrderInput` do schema GraphQL; o dono vem do token, não do input (US-21). */
 export type CreateOrderInput = {
-  customerId: number;
   shopId: number;
   items: OrderItemForm[];
   installments: number;

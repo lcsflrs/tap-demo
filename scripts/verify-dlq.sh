@@ -18,10 +18,22 @@ cd "$ROOT"
 ORDER_GQL="${ORDER_GRAPHQL_URL:-http://localhost:4002/graphql}"
 GATEWAY_GQL="${API_GATEWAY_GRAPHQL_URL:-http://localhost:4001/graphql}"
 
+# O gateway exige JWT (US-21): token de teste assinado com AUTH_JWT_SECRET
+# (mesmo fallback de dev do auth), dono = cliente 1.
+TOKEN="$(node -e '
+const { createHmac } = require("node:crypto");
+const secret = process.env.AUTH_JWT_SECRET ?? "dev-auth-jwt-secret-change-me";
+const enc = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
+const data = enc({ alg: "HS256", typ: "JWT" }) + "." +
+  enc({ iss: "tap-auth", sub: "1", exp: Math.floor(Date.now() / 1000) + 600 });
+process.stdout.write(data + "." + createHmac("sha256", secret).update(data).digest("base64url"));
+')"
+
 echo "==> Creating an order via api-gateway"
 CREATE_RESP="$(curl -sS "$GATEWAY_GQL" \
   -H 'content-type: application/json' \
-  -d '{"query":"mutation { createOrder(input: { customerId: \"verify-dlq\", items: [{ shopProduct: { id: \"p1\", name: \"Widget\", priceInCents: 1000 }, quantity: 1 }] }) { id status } }"}')"
+  -H "authorization: Bearer $TOKEN" \
+  -d '{"query":"mutation { createOrder(input: { shopId: 1, installments: 1, items: [{ shopProduct: { id: \"p1\", name: \"Widget\", shopId: 1, priceInCents: 1000 }, quantity: 1, productPriceInCents: 1000 }] }) { id status } }"}')"
 ORDER_ID="$(echo "$CREATE_RESP" | jq -r '.data.createOrder.id // empty')"
 if [[ -z "$ORDER_ID" ]]; then
   echo "Failed to create order: $CREATE_RESP" >&2

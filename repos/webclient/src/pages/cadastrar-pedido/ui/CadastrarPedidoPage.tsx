@@ -7,6 +7,8 @@ import {
   mapOrderFormToCreateInput,
   useCreateOrder,
 } from "@/features/order/create-order";
+import { useSignedIn } from "@/features/auth/model/use-signed-in";
+import { SignInRequired } from "@/features/auth/ui/SignInRequired";
 import "../cadastrar-pedido.css";
 
 const RANDOM_ORDER_MAX = 500;
@@ -54,7 +56,7 @@ export function CadastrarPedidoPage() {
   const formId = useId();
   const { createOrder, loading: submitting } = useCreateOrder();
 
-  const [customerId, setCustomerId] = useState<string>("");
+  const signedIn = useSignedIn();
   const [shopId, setShopId] = useState<string>("");
   const [installments, setInstallments] = useState<1 | 2 | 3>(1);
   const [items, setItems] = useState<OrderItemForm[]>([]);
@@ -149,10 +151,6 @@ export function CadastrarPedidoPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (!customerId || isNaN(Number(customerId))) {
-      setSubmitError("Informe um ID de cliente válido.");
-      return;
-    }
     if (!shopId || isNaN(Number(shopId))) {
       setSubmitError("Informe um ID de loja válido.");
       return;
@@ -163,7 +161,6 @@ export function CadastrarPedidoPage() {
     }
 
     const payload: OrderFormPayload = {
-      customerId: parseInt(customerId, 10),
       shopId: parseInt(shopId, 10),
       items,
       installments,
@@ -200,7 +197,6 @@ export function CadastrarPedidoPage() {
   }
 
   function resetForm() {
-    setCustomerId("");
     setShopId("");
     setInstallments(1);
     setItems([]);
@@ -258,13 +254,15 @@ export function CadastrarPedidoPage() {
           <button
             type="button"
             className="cp-btn cp-btn--secondary"
-            disabled={submitting || randomSubmitting}
+            disabled={!signedIn || submitting || randomSubmitting}
             onClick={() => void handleRandomOrder()}
           >
             {randomSubmitting ? "Enviando…" : "Inserir pedido aleatório"}
           </button>
         </div>
       </header>
+
+      <SignInRequired className="cp-error cp-error--global" />
 
       <form
         id={`${formId}-form`}
@@ -275,18 +273,6 @@ export function CadastrarPedidoPage() {
         <fieldset className="cp-fieldset">
           <legend className="cp-legend">Identificação</legend>
           <div className="cp-row">
-            <div className="cp-field">
-              <label htmlFor={`${formId}-customer`}>ID do Cliente</label>
-              <input
-                id={`${formId}-customer`}
-                type="number"
-                min={1}
-                placeholder="ex: 42"
-                value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                required
-              />
-            </div>
             <div className="cp-field">
               <label htmlFor={`${formId}-shop`}>ID da Loja</label>
               <input
@@ -457,7 +443,7 @@ export function CadastrarPedidoPage() {
           <button
             type="submit"
             className="cp-btn cp-btn--primary"
-            disabled={submitting || randomSubmitting}
+            disabled={!signedIn || submitting || randomSubmitting}
           >
             {submitting ? "Enviando…" : "Cadastrar pedido"}
           </button>

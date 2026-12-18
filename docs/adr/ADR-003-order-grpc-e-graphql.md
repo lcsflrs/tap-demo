@@ -29,4 +29,5 @@ O GraphQL **não** é a superfície de escrita para o cliente web — o webclien
 
 - **Positivas:** debug local com Playground; health poll uniforme (todos os serviços expõem `query { health }`); gRPC para contrato tipado no BFF.
 - **Negativas:** duas superfícies a manter no `order`; agente pode adicionar mutations GraphQL no `order` por engano.
+- **Autorização (US-21):** o gRPC exige `customer_id` (vindo do JWT no gateway) para ler pedido e timeline; o GraphQL de debug não checa dono e depende do bind interno (`HOST`/`ORDER_GRPC_URL` com default `127.0.0.1`). Ver o doc 05, Entrypoints.
 - **Gatilho de revisão:** se o `realtime` passar a usar health check não-GraphQL (ex.: gRPC health ou `/health` REST), reavaliar necessidade do GraphQL no `order`.

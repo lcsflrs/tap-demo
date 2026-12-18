@@ -25,7 +25,6 @@ function mockProductId(index: number): string {
 
 export function buildRandomOrderPayload(): OrderFormPayload {
   const shopId = randInt(1, 20);
-  const customerId = randInt(1, 9_999);
   const installments = [1, 2, 3][randInt(0, 2)] as 1 | 2 | 3;
   const itemCount = randInt(1, 3);
 
@@ -46,7 +45,6 @@ export function buildRandomOrderPayload(): OrderFormPayload {
   }
 
   return {
-    customerId,
     shopId,
     items,
     installments,

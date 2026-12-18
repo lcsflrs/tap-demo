@@ -7,10 +7,11 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  NotFoundException,
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ClientGrpc } from '@nestjs/microservices';
+import type { ClientGrpc } from '@nestjs/microservices';
 import type { OrderServiceClient } from '@tap/contracts/order/v1';
 import { firstValueFrom, timeout } from 'rxjs';
 import { EventLogEntry } from '../../application/event-log/dto/event-log-entry.model';
@@ -38,11 +39,14 @@ export class OrderClient implements OnModuleInit {
       this.client.getService<OrderServiceClient>('OrderService');
   }
 
-  async createOrder(input: CreateOrderInput): Promise<CreatedOrder> {
+  async createOrder(
+    customerId: number,
+    input: CreateOrderInput,
+  ): Promise<CreatedOrder> {
     try {
       const response = await firstValueFrom(
         this.orderService
-          .createOrder(mapCreateOrderInputToProto(input))
+          .createOrder(mapCreateOrderInputToProto(customerId, input))
           .pipe(timeout(RPC_TIMEOUT_MS)),
       );
       return mapCreatedOrderFromProto(response);
@@ -51,10 +55,12 @@ export class OrderClient implements OnModuleInit {
     }
   }
 
-  async orderById(id: string): Promise<OrderModel> {
+  async orderById(customerId: number, id: string): Promise<OrderModel> {
     try {
       const response = await firstValueFrom(
-        this.orderService.getOrderById({ id }).pipe(timeout(RPC_TIMEOUT_MS)),
+        this.orderService
+          .getOrderById({ id, customerId })
+          .pipe(timeout(RPC_TIMEOUT_MS)),
       );
       return mapOrderFromProto(response);
     } catch (err) {
@@ -62,11 +68,14 @@ export class OrderClient implements OnModuleInit {
     }
   }
 
-  async eventTimeline(correlationId: string): Promise<EventLogEntry[]> {
+  async eventTimeline(
+    customerId: number,
+    correlationId: string,
+  ): Promise<EventLogEntry[]> {
     try {
       const response = await firstValueFrom(
         this.orderService
-          .getEventTimeline({ correlationId })
+          .getEventTimeline({ correlationId, customerId })
           .pipe(timeout(RPC_TIMEOUT_MS)),
       );
       return (response.entries ?? []).map(mapEventLogEntryFromProto);
@@ -88,6 +97,10 @@ export class OrderClient implements OnModuleInit {
       }
       if (code === status.DEADLINE_EXCEEDED) {
         return new GatewayTimeoutException('order service timed out');
+      }
+      if (code === status.NOT_FOUND && op === 'orderById') {
+        // Igual para "não existe" e "não é seu": não ecoa id nem detalhe (US-21).
+        return new NotFoundException('Order not found');
       }
       if (code === status.ALREADY_EXISTS) {
         return new ConflictException(message);

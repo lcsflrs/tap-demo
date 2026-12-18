@@ -130,6 +130,8 @@ export interface CreatedOrderResponse {
 
 export interface GetOrderByIdRequest {
   id: string;
+  /** Dono, tirado do JWT pelo gateway (US-21). Ausente ou <= 0: pedido não encontrado. */
+  customerId: number;
 }
 
 export interface OrderResponse {
@@ -143,6 +145,8 @@ export interface OrderResponse {
 
 export interface GetEventTimelineRequest {
   correlationId: string;
+  /** Dono, tirado do JWT pelo gateway (US-21). Fluxo alheio ou dono ausente: lista vazia. */
+  customerId: number;
 }
 
 export interface EventLogEntry {
@@ -445,13 +449,16 @@ export const CreatedOrderResponse: MessageFns<CreatedOrderResponse> = {
 };
 
 function createBaseGetOrderByIdRequest(): GetOrderByIdRequest {
-  return { id: "" };
+  return { id: "", customerId: 0 };
 }
 
 export const GetOrderByIdRequest: MessageFns<GetOrderByIdRequest> = {
   encode(message: GetOrderByIdRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
     if (message.id !== "") {
       writer.uint32(10).string(message.id);
+    }
+    if (message.customerId !== 0) {
+      writer.uint32(16).int32(message.customerId);
     }
     return writer;
   },
@@ -469,6 +476,14 @@ export const GetOrderByIdRequest: MessageFns<GetOrderByIdRequest> = {
           }
 
           message.id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.customerId = reader.int32();
           continue;
         }
       }
@@ -574,13 +589,16 @@ export const OrderResponse: MessageFns<OrderResponse> = {
 };
 
 function createBaseGetEventTimelineRequest(): GetEventTimelineRequest {
-  return { correlationId: "" };
+  return { correlationId: "", customerId: 0 };
 }
 
 export const GetEventTimelineRequest: MessageFns<GetEventTimelineRequest> = {
   encode(message: GetEventTimelineRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
     if (message.correlationId !== "") {
       writer.uint32(10).string(message.correlationId);
+    }
+    if (message.customerId !== 0) {
+      writer.uint32(16).int32(message.customerId);
     }
     return writer;
   },
@@ -598,6 +616,14 @@ export const GetEventTimelineRequest: MessageFns<GetEventTimelineRequest> = {
           }
 
           message.correlationId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.customerId = reader.int32();
           continue;
         }
       }

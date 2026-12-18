@@ -7,6 +7,9 @@ import { OrderItem } from 'src/domain/model/order-item.entity';
 import { CreateOrderInput } from '../dto/create-order.input';
 
 export function validateCreateOrderInput(input: CreateOrderInput): void {
+  if (!Number.isInteger(input.customerId) || input.customerId <= 0) {
+    throw new BadRequestException('customerId must be a positive integer');
+  }
   const installments = input.installments;
   if (![1, 2, 3].includes(installments)) {
     throw new BadRequestException('installments must be 1, 2, or 3');
