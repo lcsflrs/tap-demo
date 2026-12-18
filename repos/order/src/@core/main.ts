@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { MicroserviceOptions, Transport } from '@nestjs/microservices';
 import 'dotenv/config';
@@ -13,7 +14,10 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   enableGracefulShutdown(app);
 
-  const grpcUrl = process.env.ORDER_GRPC_URL ?? '0.0.0.0:50052';
+  // Loopback por default (US-21): GraphQL de debug e gRPC não autenticam o chamador.
+  const grpcUrl = process.env.ORDER_GRPC_URL ?? '127.0.0.1:50052';
+  const host = process.env.HOST ?? '127.0.0.1';
+  warnIfExposed(grpcUrl, host);
   app.connectMicroservice<MicroserviceOptions>({
     transport: Transport.GRPC,
     options: {
@@ -48,6 +52,19 @@ async function bootstrap() {
   });
 
   await app.startAllMicroservices();
-  await app.listen(Number(process.env.PORT ?? 4002));
+  await app.listen(Number(process.env.PORT ?? 4002), host);
 }
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+
+/** Avisa quando o order abre portas sem autenticação para a rede. */
+function warnIfExposed(grpcUrl: string, host: string): void {
+  const grpcHost = grpcUrl.slice(0, grpcUrl.lastIndexOf(':'));
+  const exposed = [grpcHost, host].filter((h) => !LOOPBACK.has(h));
+  if (exposed.length > 0) {
+    new Logger('Bootstrap').warn(
+      `order exposto em ${exposed.join(', ')}: GraphQL de debug e gRPC não autenticam o chamador`,
+    );
+  }
+}
+
 bootstrap();
