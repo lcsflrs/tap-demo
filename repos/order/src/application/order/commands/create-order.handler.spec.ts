@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, jest, mock } from 'bun:test';
-import { ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 
 // Sem CLS no teste unitário: @Transactional vira no-op.
 mock.module('@nestjs-cls/transactional', () => ({
@@ -23,21 +27,50 @@ function input(overrides: Partial<Input> = {}): Input {
     customerId: 1001,
     shopId: 2001,
     installments: 1,
+    // Preço e nome do cliente são legados e ignorados (US-22): o catálogo
+    // diz 1200 e 'Cerveja Pilsen'.
     items: [
       {
+        productId: 'product-1',
         quantity: 2,
-        productPriceInCents: 1500,
+        productPriceInCents: 1,
         shopProduct: {
           id: 'product-1',
-          name: 'Cerveja',
-          shopId: 2001,
-          priceInCents: 1500,
+          name: 'Adulterado',
+          shopId: 9999,
+          priceInCents: 1,
         },
       },
     ],
     ...overrides,
   } as Input;
 }
+
+type Offer = {
+  productId: string;
+  name: string;
+  priceInCents: number;
+  active: boolean;
+};
+
+function makeCatalog(offers: Offer[] = [OFFER]) {
+  const current = new Map(offers.map((o) => [o.productId, o]));
+  return {
+    current,
+    offersFor: jest.fn(async (_shopId: number, ids: string[]) =>
+      ids.flatMap((id) => (current.has(id) ? [current.get(id)!] : [])),
+    ),
+  };
+}
+
+const OFFER: Offer = {
+  productId: 'product-1',
+  name: 'Cerveja Pilsen',
+  priceInCents: 1200,
+  active: true,
+};
+
+const LINES = [{ productId: 'product-1', quantity: 2 }];
 
 type Stored = { order: any; correlationId: string; requestHash: string | null };
 
@@ -86,12 +119,18 @@ const KEY = '7b0e3c1a-2f4d-4e8a-9c21-7d4e5f6a8b90';
 describe('CreateOrderHandler — idempotência', () => {
   let repo: ReturnType<typeof makeRepo>;
   let publisher: ReturnType<typeof makePublisher>;
+  let catalog: ReturnType<typeof makeCatalog>;
   let handler: InstanceType<typeof CreateOrderHandler>;
 
   beforeEach(() => {
     repo = makeRepo();
     publisher = makePublisher();
-    handler = new CreateOrderHandler(repo as any, publisher as any);
+    catalog = makeCatalog();
+    handler = new CreateOrderHandler(
+      repo as any,
+      publisher as any,
+      catalog as any,
+    );
   });
 
   it('cria um pedido e grava a chave, o hash e o correlationId', async () => {
@@ -99,11 +138,11 @@ describe('CreateOrderHandler — idempotência', () => {
       new CreateOrderCommand(input({ idempotencyKey: KEY })),
     );
 
-    expect(result.totalInCents).toBe(3000);
+    expect(result.totalInCents).toBe(2400);
     expect(repo.save).toHaveBeenCalledTimes(1);
     const meta = repo.save.mock.calls[0][1];
     expect(meta.idempotencyKey).toBe(KEY);
-    expect(meta.requestHash).toBe(hashCreateOrderRequest(input()));
+    expect(meta.requestHash).toBe(hashCreateOrderRequest(input(), LINES));
     expect(meta.correlationId).toBe(result.correlationId);
     expect(publisher.publishFrom.mock.calls[0][1].correlationId).toBe(
       result.correlationId,
@@ -181,16 +220,198 @@ describe('CreateOrderHandler — idempotência', () => {
     expect(repo.save).not.toHaveBeenCalled();
   });
 
-  it('o hash muda quando o carrinho muda', () => {
-    const base = hashCreateOrderRequest(input());
-    const otherQty = hashCreateOrderRequest(
-      input({
-        items: [
-          { ...(input().items[0] as object), quantity: 3 },
-        ] as Input['items'],
-      }),
+  it('o hash v2 ignora preço e nome e muda com produto, quantidade e loja (AC6)', () => {
+    const base = hashCreateOrderRequest(input(), LINES);
+    expect(base.startsWith('v2:')).toBe(true);
+
+    const otherPrice = input({
+      items: [
+        {
+          productId: 'product-1',
+          quantity: 2,
+          productPriceInCents: 999,
+          shopProduct: { id: 'product-1', name: 'Outro', priceInCents: 999 },
+        },
+      ] as Input['items'],
+    });
+    expect(hashCreateOrderRequest(otherPrice, LINES)).toBe(base);
+
+    expect(
+      hashCreateOrderRequest(input(), [
+        { productId: 'product-1', quantity: 3 },
+      ]),
+    ).not.toBe(base);
+    expect(
+      hashCreateOrderRequest(input(), [
+        { productId: 'product-2', quantity: 2 },
+      ]),
+    ).not.toBe(base);
+    expect(hashCreateOrderRequest(input({ shopId: 2002 }), LINES)).not.toBe(
+      base,
     );
-    expect(otherQty).not.toBe(base);
-    expect(hashCreateOrderRequest(input())).toBe(base);
+
+    const ab = [
+      { productId: 'a', quantity: 1 },
+      { productId: 'b', quantity: 2 },
+    ];
+    expect(hashCreateOrderRequest(input(), ab)).toBe(
+      hashCreateOrderRequest(input(), [...ab].reverse()),
+    );
+  });
+});
+
+describe('CreateOrderHandler — preço do catálogo (US-22)', () => {
+  let repo: ReturnType<typeof makeRepo>;
+  let publisher: ReturnType<typeof makePublisher>;
+  let catalog: ReturnType<typeof makeCatalog>;
+  let handler: InstanceType<typeof CreateOrderHandler>;
+
+  beforeEach(() => {
+    repo = makeRepo();
+    publisher = makePublisher();
+    catalog = makeCatalog([
+      OFFER,
+      { productId: 'product-2', name: 'Água', priceInCents: 400, active: true },
+      {
+        productId: 'inativo',
+        name: 'Inativo',
+        priceInCents: 500,
+        active: false,
+      },
+      {
+        productId: 'sem-preco',
+        name: 'Sem preço',
+        priceInCents: 0,
+        active: true,
+      },
+      {
+        productId: 'caro',
+        name: 'Caro',
+        priceInCents: 2_000_000_000,
+        active: true,
+      },
+    ]);
+    handler = new CreateOrderHandler(
+      repo as any,
+      publisher as any,
+      catalog as any,
+    );
+  });
+
+  function item(productId: string, quantity = 1) {
+    return { productId, quantity } as Input['items'][number];
+  }
+
+  it('AC1/AC3: total, nome e preço vêm do catálogo; os do cliente são ignorados', async () => {
+    const result = await handler.execute(new CreateOrderCommand(input()));
+
+    expect(catalog.offersFor).toHaveBeenCalledWith(2001, ['product-1']);
+    expect(result.totalInCents).toBe(2400);
+    const order = repo.save.mock.calls[0][0];
+    const json = order.toJSON();
+    expect(json.totalInCents).toBe(2400);
+    expect(json.items[0].productName).toBe('Cerveja Pilsen');
+    expect(json.items[0].unitPriceInCents).toBe(1200);
+    // O mesmo agregado vai ao publisher: order.created sai com esses valores.
+    expect(publisher.publishFrom.mock.calls[0][0]).toBe(order);
+  });
+
+  it('productId vence o shopProduct.id legado, que é só fallback', async () => {
+    await handler.execute(
+      new CreateOrderCommand(
+        input({
+          items: [
+            {
+              productId: 'product-2',
+              quantity: 1,
+              shopProduct: { id: 'product-1' },
+            },
+          ] as Input['items'],
+        }),
+      ),
+    );
+    expect(catalog.offersFor).toHaveBeenCalledWith(2001, ['product-2']);
+
+    await handler.execute(
+      new CreateOrderCommand(
+        input({
+          items: [
+            { productId: '', quantity: 1, shopProduct: { id: 'product-1' } },
+          ] as Input['items'],
+        }),
+      ),
+    );
+    expect(catalog.offersFor).toHaveBeenLastCalledWith(2001, ['product-1']);
+  });
+
+  const catalogRejections: [string, Input['items']][] = [
+    ['inexistente ou de outra loja', [item('nao-ofertado')]],
+    ['inativo', [item('inativo')]],
+    ['preço não positivo no catálogo', [item('sem-preco')]],
+    ['total acima de int32', [item('caro', 2)]],
+  ];
+
+  it.each(catalogRejections)(
+    'AC2: produto %s recusa sem gravar nem publicar',
+    async (_label, items) => {
+      await expect(
+        handler.execute(new CreateOrderCommand(input({ items }))),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(catalog.offersFor).toHaveBeenCalledTimes(1);
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(publisher.publishFrom).not.toHaveBeenCalled();
+    },
+  );
+
+  const earlyRejections: [string, Input['items']][] = [
+    ['lista vazia', []],
+    ['quantidade zero', [item('product-1', 0)]],
+    ['quantidade acima do teto', [item('product-1', 100)]],
+    ['quantidade fracionária', [item('product-1', 1.5)]],
+    ['produto repetido', [item('product-1'), item('product-1')]],
+    ['sem productId', [{ quantity: 1 } as Input['items'][number]]],
+    ['itens demais', Array.from({ length: 51 }, (_, i) => item(`p-${i}`))],
+  ];
+
+  it.each(earlyRejections)(
+    'AC2: %s recusa antes de consultar o catálogo',
+    async (_label, items) => {
+      await expect(
+        handler.execute(new CreateOrderCommand(input({ items }))),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(catalog.offersFor).not.toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(publisher.publishFrom).not.toHaveBeenCalled();
+    },
+  );
+
+  it('AC4: mudar o preço depois não muda o pedido criado nem o replay', async () => {
+    const first = await handler.execute(
+      new CreateOrderCommand(input({ idempotencyKey: KEY })),
+    );
+    catalog.current.set('product-1', { ...OFFER, priceInCents: 5000 });
+
+    const replay = await handler.execute(
+      new CreateOrderCommand(input({ idempotencyKey: KEY })),
+    );
+    const novo = await handler.execute(new CreateOrderCommand(input()));
+
+    expect(replay).toEqual(first);
+    expect(first.totalInCents).toBe(2400);
+    expect(repo.save.mock.calls[0][0].toJSON().totalInCents).toBe(2400);
+    expect(novo.totalInCents).toBe(10000);
+    // O replay não consulta o catálogo.
+    expect(catalog.offersFor).toHaveBeenCalledTimes(2);
+  });
+
+  it('catálogo fora: 503 sem gravar nem publicar', async () => {
+    catalog.offersFor.mockImplementationOnce(async () => {
+      throw new ServiceUnavailableException('product catalog unavailable');
+    });
+    await expect(
+      handler.execute(new CreateOrderCommand(input())),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(publisher.publishFrom).not.toHaveBeenCalled();
   });
 });

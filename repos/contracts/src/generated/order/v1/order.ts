@@ -104,9 +104,21 @@ export interface ShopProduct {
 }
 
 export interface OrderItem {
+  /**
+   * Legado (US-22): só shop_product.id é usado, como fallback de product_id;
+   * nome e preço vêm do catálogo do inventory (ADR-011).
+   *
+   * @deprecated
+   */
   shopProduct: ShopProduct | undefined;
   quantity: number;
+  /**
+   * Ignorado (US-22): o preço vem do catálogo.
+   *
+   * @deprecated
+   */
   productPriceInCents: number;
+  productId: string;
 }
 
 export interface CreateOrderRequest {
@@ -239,7 +251,7 @@ export const ShopProduct: MessageFns<ShopProduct> = {
 };
 
 function createBaseOrderItem(): OrderItem {
-  return { shopProduct: undefined, quantity: 0, productPriceInCents: 0 };
+  return { shopProduct: undefined, quantity: 0, productPriceInCents: 0, productId: "" };
 }
 
 export const OrderItem: MessageFns<OrderItem> = {
@@ -252,6 +264,9 @@ export const OrderItem: MessageFns<OrderItem> = {
     }
     if (message.productPriceInCents !== 0) {
       writer.uint32(24).int32(message.productPriceInCents);
+    }
+    if (message.productId !== "") {
+      writer.uint32(34).string(message.productId);
     }
     return writer;
   },
@@ -285,6 +300,14 @@ export const OrderItem: MessageFns<OrderItem> = {
           }
 
           message.productPriceInCents = reader.int32();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.productId = reader.string();
           continue;
         }
       }

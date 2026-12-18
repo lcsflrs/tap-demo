@@ -4,6 +4,7 @@ import { ShopOfferCatalog } from '../shop-offer-catalog';
 import type { ShopOfferView } from '../shop-offer-catalog';
 
 /** Mesmo teto de itens do order (ORDER_MAX_ITEMS) com folga: só freia abuso. */
+// Espelhado em CATALOG_MAX_PRODUCT_IDS (repos/order/.../order-lines.ts): mude os dois juntos.
 export const MAX_PRODUCT_IDS = 200;
 
 export class ShopOffersQuery implements IQuery {

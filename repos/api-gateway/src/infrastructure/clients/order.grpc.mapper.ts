@@ -23,15 +23,13 @@ export function mapCreateOrderInputToProto(
     shopId: input.shopId,
     installments: input.installments,
     idempotencyKey: input.idempotencyKey ?? undefined,
+    // Só produto e quantidade (US-22); o order resolve nome e preço no
+    // catálogo. shopProduct.id segue como fallback para clientes antigos.
     items: input.items.map((item) => ({
       quantity: item.quantity,
-      productPriceInCents: item.productPriceInCents,
-      shopProduct: {
-        id: item.shopProduct.id,
-        name: item.shopProduct.name,
-        shopId: item.shopProduct.shopId,
-        priceInCents: item.shopProduct.priceInCents,
-      },
+      productId: item.productId?.trim() || item.shopProduct?.id || '',
+      productPriceInCents: 0,
+      shopProduct: undefined,
     })),
   };
 }

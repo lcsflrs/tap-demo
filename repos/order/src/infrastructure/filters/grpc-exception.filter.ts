@@ -6,6 +6,7 @@ import {
   ConflictException,
   ExceptionFilter,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { RpcException } from '@nestjs/microservices';
 import { Observable, throwError } from 'rxjs';
@@ -42,6 +43,14 @@ export class GrpcExceptionFilter implements ExceptionFilter {
     if (exception instanceof NotFoundException) {
       return throwError(() => ({
         code: status.NOT_FOUND,
+        message: exception.message,
+      }));
+    }
+
+    if (exception instanceof ServiceUnavailableException) {
+      // Dependência fora (catálogo do inventory, US-22): o chamador pode tentar de novo.
+      return throwError(() => ({
+        code: status.UNAVAILABLE,
         message: exception.message,
       }));
     }
