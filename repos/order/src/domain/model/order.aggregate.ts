@@ -18,6 +18,7 @@ import { OrderFailurePhase } from './order-failure-phase.enum';
 import { OrderItem } from './order-item.entity';
 import { OrderSagaStep } from './order-saga-step.enum';
 import { OrderStatus } from './order-status.enum';
+import { APPLIED, SagaTransition } from './saga-transition';
 
 /**
  * Prefixo do motivo de falha gravado pelo watchdog. `onInventoryReserved` depende
@@ -176,9 +177,9 @@ export class Order extends AggregateRoot {
     return this._sagaStepTimeouts;
   }
 
-  requestInventoryReservation(): void {
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_RESERVE) return;
+  requestInventoryReservation(): SagaTransition {
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_RESERVE);
+    if (ignored) return ignored;
 
     this.moveTo(OrderSagaStep.AWAITING_INVENTORY_RESULT);
     this.apply(
@@ -186,34 +187,37 @@ export class Order extends AggregateRoot {
         this.buildSagaCommandPayload(),
       ),
     );
+    return APPLIED;
   }
 
-  onInventoryReserved(): void {
+  onInventoryReserved(): SagaTransition {
     if (this.failedByInventoryTimeout()) {
       // O inventory reservou depois de o watchdog falhar o pedido: sem esta
       // liberação a reserva ficaria retida para sempre.
       this.apply(
         new OrderInventoryReleaseRequestedEvent(this.buildSagaCommandPayload()),
       );
-      return;
+      return APPLIED;
     }
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_INVENTORY_RESULT) return;
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_INVENTORY_RESULT);
+    if (ignored) return ignored;
 
     this.moveTo(OrderSagaStep.AWAITING_PAYMENT);
     this.apply(new OrderPaymentRequestedEvent(this.buildSagaCommandPayload()));
+    return APPLIED;
   }
 
-  onInventoryFailed(reason: string): void {
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_INVENTORY_RESULT) return;
+  onInventoryFailed(reason: string): SagaTransition {
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_INVENTORY_RESULT);
+    if (ignored) return ignored;
 
     this.markFailed(reason, OrderFailurePhase.INVENTORY);
+    return APPLIED;
   }
 
-  onPaymentApproved(): void {
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_PAYMENT) return;
+  onPaymentApproved(): SagaTransition {
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_PAYMENT);
+    if (ignored) return ignored;
 
     this.moveTo(OrderSagaStep.AWAITING_CONFIRM);
     this.apply(
@@ -221,22 +225,24 @@ export class Order extends AggregateRoot {
         this.buildSagaCommandPayload(),
       ),
     );
+    return APPLIED;
   }
 
-  onPaymentFailed(reason: string): void {
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_PAYMENT) return;
+  onPaymentFailed(reason: string): SagaTransition {
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_PAYMENT);
+    if (ignored) return ignored;
 
     this._failureReason = reason;
     this.moveTo(OrderSagaStep.AWAITING_RELEASE);
     this.apply(
       new OrderInventoryReleaseRequestedEvent(this.buildSagaCommandPayload()),
     );
+    return APPLIED;
   }
 
-  onInventoryConfirmed(): void {
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_CONFIRM) return;
+  onInventoryConfirmed(): SagaTransition {
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_CONFIRM);
+    if (ignored) return ignored;
 
     this._status = OrderStatus.COMPLETED;
     this.moveTo(OrderSagaStep.DONE);
@@ -248,15 +254,17 @@ export class Order extends AggregateRoot {
         completedAt: new Date().toISOString(),
       }),
     );
+    return APPLIED;
   }
 
-  onInventoryReleased(reason?: string): void {
-    if (this.isTerminal()) return;
-    if (this._sagaStep !== OrderSagaStep.AWAITING_RELEASE) return;
+  onInventoryReleased(reason?: string): SagaTransition {
+    const ignored = this.ignoreUnless(OrderSagaStep.AWAITING_RELEASE);
+    if (ignored) return ignored;
 
     const failureReason =
       this._failureReason ?? reason ?? 'Payment failed — inventory released';
     this.markFailed(failureReason, OrderFailurePhase.PAYMENT);
+    return APPLIED;
   }
 
   /**
@@ -378,6 +386,26 @@ export class Order extends AggregateRoot {
       this._failurePhase === OrderFailurePhase.INVENTORY &&
       (this._failureReason?.startsWith(SAGA_TIMEOUT_REASON) ?? false)
     );
+  }
+
+  /** `undefined` quando o pedido está em `expected` e a transição pode seguir. */
+  private ignoreUnless(expected: OrderSagaStep): SagaTransition | undefined {
+    if (this._status === OrderStatus.FAILED)
+      return this.ignored('TERMINAL_FAILED');
+    if (this.isTerminal()) return this.ignored('TERMINAL');
+    if (this._sagaStep !== expected) return this.ignored('UNEXPECTED_STEP');
+    return undefined;
+  }
+
+  private ignored(
+    reason: 'TERMINAL' | 'TERMINAL_FAILED' | 'UNEXPECTED_STEP',
+  ): SagaTransition {
+    return {
+      applied: false,
+      reason,
+      sagaStep: this._sagaStep,
+      status: this._status,
+    };
   }
 
   private isTerminal(): boolean {
