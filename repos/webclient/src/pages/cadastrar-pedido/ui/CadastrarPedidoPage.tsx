@@ -86,19 +86,32 @@ export function CadastrarPedidoPage() {
     const priceInCents = reaisToCents(draft.priceInReais);
     const sid = parseInt(shopId, 10);
 
-    setItems((prev) => [
-      ...prev,
-      {
-        shopProduct: {
-          id: draft.productId.trim(),
-          name: draft.productName.trim(),
-          shopId: sid,
-          priceInCents,
+    const productId = draft.productId.trim();
+    const quantity = parseInt(draft.quantity, 10);
+
+    // O backend recusa produto repetido (US-22): soma na linha existente.
+    setItems((prev) => {
+      if (prev.some((row) => row.shopProduct.id === productId)) {
+        return prev.map((row) =>
+          row.shopProduct.id === productId
+            ? { ...row, quantity: row.quantity + quantity }
+            : row,
+        );
+      }
+      return [
+        ...prev,
+        {
+          shopProduct: {
+            id: productId,
+            name: draft.productName.trim(),
+            shopId: sid,
+            priceInCents,
+          },
+          quantity,
+          productPriceInCents: priceInCents,
         },
-        quantity: parseInt(draft.quantity, 10),
-        productPriceInCents: priceInCents,
-      },
-    ]);
+      ];
+    });
 
     setDraft(emptyDraft());
   }
@@ -226,7 +239,11 @@ export function CadastrarPedidoPage() {
           <p className="cp-product-id" title={createdOrder.correlationId}>
             correlationId: {createdOrder.correlationId.slice(0, 12)}…
           </p>
-          <button type="button" className="cp-btn cp-btn--primary" onClick={resetForm}>
+          <button
+            type="button"
+            className="cp-btn cp-btn--primary"
+            onClick={resetForm}
+          >
             Novo pedido
           </button>
         </div>
@@ -398,7 +415,7 @@ export function CadastrarPedidoPage() {
               <tfoot>
                 <tr>
                   <td colSpan={3} className="cp-total-label">
-                    Total
+                    Total estimado (o backend cobra o preço do catálogo)
                   </td>
                   <td className="cp-total-value" colSpan={2}>
                     {formatBRL(totalInCents)}

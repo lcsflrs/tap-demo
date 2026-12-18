@@ -18,10 +18,16 @@ export type OrderFormPayload = {
   installments: 1 | 2 | 3;
 };
 
+/** Item enviado ao backend: nome e preço vêm do catálogo (US-22). */
+export type CreateOrderItemInput = {
+  productId: string;
+  quantity: number;
+};
+
 /** Espelha `CreateOrderInput` do schema GraphQL; o dono vem do token, não do input (US-21). */
 export type CreateOrderInput = {
   shopId: number;
-  items: OrderItemForm[];
+  items: CreateOrderItemInput[];
   installments: number;
   /** UUID por tentativa de cadastro; repetir a chave devolve o mesmo pedido. */
   idempotencyKey?: string;

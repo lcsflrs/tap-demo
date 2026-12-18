@@ -1,51 +1,33 @@
 import type { OrderFormPayload, OrderItemForm } from "@/entities/order/model/types";
+import { DEMO_OFFER, DEMO_SHOP_ID } from "./demo-offer";
 
 function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
-const SAMPLE_NAMES = [
-  "Camiseta",
-  "Caneca",
-  "Boné",
-  "Poster",
-  "Livro",
-  "Fone",
-  "Mousepad",
-  "Garrafa",
-];
-
-function mockProductId(index: number): string {
-  const id =
-    typeof crypto !== "undefined" && "randomUUID" in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 9)}`;
-  return `mock-${id}`;
-}
-
+/** Pedido aleatório com produtos da oferta demo da loja 1 (US-22). */
 export function buildRandomOrderPayload(): OrderFormPayload {
-  const shopId = randInt(1, 20);
   const installments = [1, 2, 3][randInt(0, 2)] as 1 | 2 | 3;
   const itemCount = randInt(1, 3);
+  const pool = [...DEMO_OFFER];
 
   const items: OrderItemForm[] = [];
   for (let i = 0; i < itemCount; i++) {
-    const unitPriceInCents = randInt(999, 29_990);
-    const name = `${SAMPLE_NAMES[randInt(0, SAMPLE_NAMES.length - 1)]} #${randInt(1, 99)}`;
+    const [product] = pool.splice(randInt(0, pool.length - 1), 1);
     items.push({
       shopProduct: {
-        id: mockProductId(i),
-        name,
-        shopId,
-        priceInCents: unitPriceInCents,
+        id: product.id,
+        name: product.name,
+        shopId: DEMO_SHOP_ID,
+        priceInCents: product.priceInCents,
       },
       quantity: randInt(1, 5),
-      productPriceInCents: unitPriceInCents,
+      productPriceInCents: product.priceInCents,
     });
   }
 
   return {
-    shopId,
+    shopId: DEMO_SHOP_ID,
     items,
     installments,
   };
