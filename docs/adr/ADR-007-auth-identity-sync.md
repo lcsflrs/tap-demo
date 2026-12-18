@@ -32,4 +32,5 @@ RPCs iniciais: `RequestEmailOtp`, `VerifyEmailOtp`, `SignInGoogle`.
 
 - **Positivas:** fronteira clara; gateway permanece fino; receita de saga participante não é forçada onde não cabe.
 - **Negativas:** dois “estilos” de serviço no monorepo (EDA vs sync); agentes precisam ler este ADR antes de adicionar outbox ao auth.
+- **Segurança do login:** segredos obrigatórios, envio do OTP por e-mail, limites e Google com audience estão no [ADR-012](./ADR-012-segredos-otp-e-google-no-auth.md).
 - **Gatilho de revisão:** quando outro serviço precisar reagir a `user.registered` / `user.updated`, avaliar event store + outbox no auth (ou projection via realtime) — sem mover domínio para o gateway.
