@@ -70,7 +70,7 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 | **payment** | 4003 (+ gRPC 50054) | `payment` | Saga: consome `order.payment-requested`, emite `payment.approved` / `payment.failed`. Wallet síncrono (cartão/preferência) via gRPC (ADR-008) | DDD + CQRS + Outbox + gRPC sync |
 | **auth** | 4006 (+ gRPC 50053) | `auth` | Identity síncrono (OTP email + Google). Sem RabbitMQ/outbox (ADR-007) | CQRS + gRPC sync |
 | **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, simula reserva/confirmação/liberação de estoque (~85% sucesso na reserva) | DDD + CQRS + Outbox |
-| **realtime** | 4005 | — | Fan-out read-only. Consome **todos** os eventos (`#`) e expõe via GraphQL Subscription `domainEvents`. Também faz health poll dos demais serviços | PubSub + WS |
+| **realtime** | 4005 | — | Fan-out read-only. Consome **todos** os eventos (`#`) e expõe via GraphQL Subscription `domainEvents`, com JWT no handshake: o cliente vê só os próprios eventos (payload por allowlist) e a stream completa exige `scope: ALL` com `REALTIME_MONITOR_ENABLED` (ADR-013). Também faz health poll dos demais serviços | PubSub + WS |
 | **partner** | 4007 (gRPC 50055 reservada) | `partner` | Partner, Operation, Bar e roster, fora da saga de Order (ADR-009). **Scaffold + domínio + persistência, sem transporte:** o GraphQL só expõe `health`, o `EntrypointModule` está vazio e o gRPC não está ligado. Os handlers (`provisionPartner`, `provisionPartnerSeller`, `createEstablishment`, `createBar`) existem e são testados, mas só são chamados internamente | DDD + CQRS + Outbox |
 
 O andamento do `partner` e os gates P-01 a P-05 ficam em
@@ -421,7 +421,7 @@ repos/realtime/src/application/event-stream/
   event-stream.service.ts     ← PubSub in-memory → Subscription GraphQL
 
 repos/realtime/src/infrastructure/entrypoint/
-  domain-event.resolver.ts    ← subscription domainEvents(correlationId?, eventTypes?, producers?)
+  domain-event.resolver.ts    ← subscription domainEvents(scope?, correlationId?, eventTypes?, producers?)
 ```
 
 ### BFF (`api-gateway`)
@@ -437,7 +437,7 @@ repos/contracts/proto/order/v1/order.proto  ← contrato tap.order.v1
 ### Frontend (`webclient`)
 
 - **Cadastrar pedido:** mutation `createOrder` → api-gateway (4001)
-- **Monitor:** subscription `domainEvents` → realtime (4005/ws)
+- **Monitor:** subscription `domainEvents(scope: ALL)` → realtime (4005/ws), com login
 - Labels dos eventos: `repos/webclient/src/features/monitor/lib/event-labels.ts`
 
 ---

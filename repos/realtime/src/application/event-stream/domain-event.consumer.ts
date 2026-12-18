@@ -2,8 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { parseDomainEventEnvelope } from '@tap/kernel/application';
 import { RabbitmqService } from '@tap/kernel/infrastructure';
+import { toClientPayload } from './client-payload';
 import { DomainEventModel } from './dto/domain-event.model';
+import { resolveEventOwner } from './event-ownership';
 import { EventStreamService } from './event-stream.service';
+import { OwnerIndex } from './owner-index';
 
 /**
  * Consumer único do `realtime`. Liga uma fila exclusiva por instância ao
@@ -15,8 +18,9 @@ import { EventStreamService } from './event-stream.service';
  * RabbitMQ remove a fila — não queremos backlog, este serviço é "live".
  *
  * Ao receber, valida o envelope, monta o `DomainEventModel` (forma flat,
- * sem genéricos) e injeta no `EventStreamService`. Mensagens malformadas
- * são descartadas em silêncio (apenas warn).
+ * sem genéricos), resolve o dono e redige o payload do modo cliente (síncrono,
+ * na ordem de chegada; ADR-013) e injeta no `EventStreamService`. Mensagens
+ * malformadas são descartadas em silêncio (apenas warn).
  */
 @Injectable()
 export class DomainEventConsumer implements OnModuleInit {
@@ -26,6 +30,7 @@ export class DomainEventConsumer implements OnModuleInit {
   constructor(
     private readonly rabbitmq: RabbitmqService,
     private readonly stream: EventStreamService,
+    private readonly owners: OwnerIndex,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -57,7 +62,11 @@ export class DomainEventConsumer implements OnModuleInit {
           receivedAt: new Date(),
         };
 
-        this.stream.publish(event);
+        this.stream.publish({
+          domainEvents: event,
+          ownerCustomerId: resolveEventOwner(envelope.payload, this.owners),
+          clientPayloadJson: JSON.stringify(toClientPayload(envelope.payload)),
+        });
       },
       // RabbitMQ 4+ não permite filas transient + non-exclusive; exclusive
       // garante auto-remoção ao desconectar (live fan-out por instância).

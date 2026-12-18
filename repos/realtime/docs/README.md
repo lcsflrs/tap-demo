@@ -50,12 +50,18 @@ tap-eda.events (topic, durable)             order/payment/inventory/api-gateway
 3. **Fila do consumer:** uma fila por instância, nome `realtime.events.<uuid>`,
    `autoDelete: true`, `durable: false`, binding `#`. Backlog não interessa —
    o serviço é "live".
-4. **Subscription única:** `domainEvents(correlationId, eventTypes, producers)`
-   com filtro server-side. Sem filtros, o cliente recebe todo evento (modo
-   monitor — útil para a página de monitoramento).
-5. **Payload genérico:** o evento exposto carrega `payloadJson`/`metadataJson`
-   como string. O cliente desserializa do jeito que precisar. Isso evita que
-   o `realtime` precise conhecer o esquema de payload de cada serviço.
+4. **Subscription única com escopo (ADR-013):**
+   `domainEvents(scope, correlationId, eventTypes, producers)`. Toda conexão
+   exige JWT do `auth` no `connectionParams` (`authorization: "Bearer …"`);
+   sem token válido o handshake fecha com 4403. `scope: MINE` (padrão)
+   entrega só eventos do `customerId` do token; `scope: ALL` (monitor) só
+   com `REALTIME_MONITOR_ENABLED` (padrão ligado em development/test).
+   Os filtros opcionais só estreitam o conjunto.
+5. **Payload em string, com allowlist no modo cliente:** o evento carrega
+   `payloadJson`/`metadataJson` como string. No modo `ALL` vão completos; no
+   `MINE`, o payload passa por allowlist (`client-payload.ts`) e o metadata vai
+   nulo. O `realtime` conhece só `customerId`/`orderId` dos payloads, para
+   resolver o dono (índice `orderId → customerId` em memória, fail-closed).
 6. **`receivedAt`:** preenchido na chegada da mensagem ao consumer. Junto com
    `occurredAt` permite medir latência de fan-out (`receivedAt - occurredAt`).
 7. **Sem dedupe:** o broker entrega at-least-once. Como este serviço só
@@ -152,8 +158,11 @@ type Query {
   servicesHealth: [ServiceHealth!]!
 }
 
+enum DomainEventScope { MINE ALL }
+
 type Subscription {
   domainEvents(
+    scope: DomainEventScope = MINE
     correlationId: String
     eventTypes: [String!]
     producers: [String!]
@@ -175,16 +184,23 @@ type Subscription {
 | `PAYMENT_GRAPHQL_URL` | `http://localhost:4003/graphql` | Alvo do poll do payment |
 | `INVENTORY_GRAPHQL_URL` | `http://localhost:4004/graphql` | Alvo do poll do inventory |
 | `REALTIME_GRAPHQL_URL` | `http://localhost:4005/graphql` | Só rotulagem; o poll do self é feito em memória |
+| `NODE_ENV` | — | `development`/`test` liberam o segredo de dev e ligam o monitor por padrão |
+| `AUTH_JWT_SECRET` | dev só em development/test | Mesmo segredo do `auth`; obrigatório (≥ 32 chars) fora de dev (ADR-012) |
+| `REALTIME_MONITOR_ENABLED` | ligado em dev/test, desligado fora | Libera `domainEvents(scope: ALL)`. Com cadastro aberto, ligado fora de dev = stream completa para qualquer conta (ADR-013) |
+| `REALTIME_MAX_SUBSCRIPTIONS_PER_CONNECTION` | `10` | Teto por conexão WebSocket |
+| `REALTIME_MAX_SUBSCRIPTIONS_PER_USER` | `30` | Teto por `customerId` somando conexões |
+| `REALTIME_OWNER_INDEX_MAX` | `50000` | Entradas do índice `orderId → customerId` |
 
 ## Como testar manualmente
 
 1. Suba o broker e os serviços de domínio (`bun dev`).
 2. Suba o realtime (`bun dev:realtime`).
 3. Abra `http://localhost:4005/graphql` em um cliente que entenda WS
-   (Apollo Sandbox, Altair, GraphiQL com link WS, etc.) e execute:
+   (Apollo Sandbox, Altair, GraphiQL com link WS, etc.), com o connection
+   param `authorization: "Bearer <token do verifyEmailOtp>"`, e execute:
    ```graphql
    subscription {
-     domainEvents {
+     domainEvents(scope: ALL) {
        eventId routingKey producer correlationId occurredAt payloadJson
      }
    }

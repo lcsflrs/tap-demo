@@ -1,15 +1,24 @@
 import { ApolloClient, HttpLink, InMemoryCache, split } from "@apollo/client";
 import { GraphQLWsLink } from "@apollo/client/link/subscriptions";
 import { getMainDefinition } from "@apollo/client/utilities";
-import { createClient } from "graphql-ws";
+import { createClient, type Client as WsClient } from "graphql-ws";
+import { isRealtimeAuthClose } from "./realtime-errors";
 import { env } from "@/shared/config/env";
 
 const AUTH_SESSION_KEY = "tap-auth-session";
 
 let memoryAuthToken: string | null = null;
+let wsClient: WsClient | null = null;
 
+/**
+ * Troca de token (login, logout, nova sessão) derruba a conexão do realtime
+ * para o próximo handshake ir com o token novo (ADR-013). Sem assinatura
+ * ativa o cliente é lazy e só reconecta quando alguém assinar.
+ */
 export function setApolloAuthToken(token: string | null): void {
+  if (token === memoryAuthToken) return;
   memoryAuthToken = token;
+  wsClient?.terminate();
 }
 
 function readAuthToken(): string | null {
@@ -65,13 +74,21 @@ export function createApolloClient(): ApolloClient {
     },
   });
 
-  const wsLink = new GraphQLWsLink(
-    createClient({
-      url: env.realtimeWsUrl,
-      lazy: false,
-      retryAttempts: Infinity,
-    }),
-  );
+  // O realtime exige o JWT no handshake (ADR-013): lazy, para não abrir
+  // conexão sem assinatura (e sem login), e sem retentar recusa de auth.
+  // Um só cliente WS por página: o StrictMode chama esta função duas vezes,
+  // e o `terminate()` da troca de token precisa achar o cliente em uso.
+  wsClient ??= createClient({
+    url: env.realtimeWsUrl,
+    lazy: true,
+    retryAttempts: Infinity,
+    shouldRetry: (event) => !isRealtimeAuthClose(event),
+    connectionParams: () => {
+      const token = readAuthToken();
+      return token ? { authorization: `Bearer ${token}` } : {};
+    },
+  });
+  const wsLink = new GraphQLWsLink(wsClient);
 
   const link = split(
     (operation) => {

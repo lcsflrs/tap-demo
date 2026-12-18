@@ -16,7 +16,7 @@ repos/
 ├── payment/          # Saga (order.payment-requested) + wallet síncrono (gRPC :50054). Ver ADR-008.
 ├── inventory/        # Consome order.inventory-*-requested, emite inventory.reserved / confirmed / released / failed. Dono do catálogo (gRPC de leitura :50056, ADR-011).
 ├── partner/          # Operation + Bar (porta 4007; gRPC reservada :50055). Write-model híbrido, fora da saga de Order.
-├── realtime/         # Fan-out de eventos para o webclient (WebSocket/SSE).
+├── realtime/         # Fan-out de eventos para o webclient (WebSocket). JWT no handshake; cliente vê só os próprios eventos, monitor por flag (ADR-013).
 └── webclient/        # Frontend (React + Vite).
 ```
 
