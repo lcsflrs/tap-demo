@@ -14,13 +14,13 @@ repos/
 ├── kernel/           # Scaffolding EDA compartilhado (@tap/kernel). Outbox, envelope, VOs, adapters Prisma/RabbitMQ.
 ├── order/            # Orquestrador da saga (porta 4002). GraphQL + CQRS + Outbox + Prisma. Emite comandos order.* e reage a fatos.
 ├── payment/          # Saga (order.payment-requested) + wallet síncrono (gRPC :50054). Ver ADR-008.
-├── inventory/        # Consome order.inventory-*-requested, emite inventory.reserved / confirmed / released / failed.
+├── inventory/        # Consome order.inventory-*-requested, emite inventory.reserved / confirmed / released / failed. Dono do catálogo (gRPC de leitura :50056, ADR-011).
 ├── partner/          # Operation + Bar (porta 4007; gRPC reservada :50055). Write-model híbrido, fora da saga de Order.
 ├── realtime/         # Fan-out de eventos para o webclient (WebSocket/SSE).
 └── webclient/        # Frontend (React + Vite).
 ```
 
-O `api-gateway` é apenas um Backend-for-Frontend: expõe GraphQL ao webclient e encaminha operações síncronas ao `order` via gRPC (`ORDER_GRPC_URL`, porta padrão `50052`), ao `auth` (`AUTH_GRPC_URL`, `:50053`) e ao `payment` (`PAYMENT_GRPC_URL`, `:50054`). A fronteira futura com `partner` usa `PARTNER_GRPC_URL` (`:50055`). Toda regra de negócio, persistência e publicação de eventos vive no serviço de domínio correspondente. O `order` mantém GraphQL em `:4002` para health poll do `realtime` e debug local. O `auth` é identity síncrono (ver [ADR-007](./docs/adr/ADR-007-auth-identity-sync.md)). Wallet/cartão no `payment` é síncrono (ver [ADR-008](./docs/adr/ADR-008-payment-wallet-sync.md)). Operation + Bar pertencem ao `partner` (ver [ADR-009](./docs/adr/ADR-009-partner-operation-bar.md)).
+O `api-gateway` é apenas um Backend-for-Frontend: expõe GraphQL ao webclient e encaminha operações síncronas ao `order` via gRPC (`ORDER_GRPC_URL`, porta padrão `50052`), ao `auth` (`AUTH_GRPC_URL`, `:50053`) e ao `payment` (`PAYMENT_GRPC_URL`, `:50054`). A fronteira futura com `partner` usa `PARTNER_GRPC_URL` (`:50055`). Toda regra de negócio, persistência e publicação de eventos vive no serviço de domínio correspondente. O `order` mantém GraphQL em `:4002` para health poll do `realtime` e debug local. O `auth` é identity síncrono (ver [ADR-007](./docs/adr/ADR-007-auth-identity-sync.md)). Wallet/cartão no `payment` é síncrono (ver [ADR-008](./docs/adr/ADR-008-payment-wallet-sync.md)). Operation + Bar pertencem ao `partner` (ver [ADR-009](./docs/adr/ADR-009-partner-operation-bar.md)). O preço do pedido vem do catálogo do `inventory`, que o `order` lê por gRPC (`INVENTORY_GRPC_URL`, `:50056`) antes de gravar o pedido (ver [ADR-011](./docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)); é a única chamada síncrona entre serviços de domínio e só de leitura.
 
 ## Stack comum dos serviços backend
 
@@ -82,6 +82,7 @@ Após o clone:
 1. Copie `.env.example` → `.env` nos serviços que expõem esse arquivo, incluindo `partner`.
 2. `bun run dev:up` — Postgres + RabbitMQ via Docker Compose.
 3. `bun run db:migrate` — migrations coordenadas de todos os schemas.
+   Em seguida `bun run db:seed` — catálogo de demonstração do `inventory` (sem ele todo `createOrder` é recusado).
 4. `bun run dev:all` — sobe todos os serviços no host.
 
 **Não** rodar `bun install` dentro de `repos/<serviço>` — o lockfile canônico é o `bun.lock` da raiz.
@@ -102,6 +103,7 @@ bun run prisma:generate  # prisma generate nos serviços persistentes
 
 bun run dev:up           # sobe Postgres + RabbitMQ (Docker Compose)
 bun run db:migrate       # migrations coordenadas nos schemas
+bun run db:seed          # catálogo demo do inventory (idempotente)
 bun run dev:all          # sobe todos os serviços em paralelo (hot-reload)
 bun run dev:debug        # dev:all com Node inspector (portas 9229–9235)
 

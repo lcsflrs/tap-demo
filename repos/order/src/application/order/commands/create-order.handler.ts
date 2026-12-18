@@ -7,7 +7,17 @@ import { OrderRepository } from 'src/domain/repositories/order.repository';
 import { OrderStatus } from 'src/domain/model/order-status.enum';
 import { DomainEventPublisher } from '@tap/kernel/application';
 import { CreateOrderInput } from '../dto/create-order.input';
-import { buildOrderFromCreateInput } from '../factories/create-order.factory';
+import {
+  buildOrderFromCreateInput,
+  validateCreateOrderInput,
+} from '../factories/create-order.factory';
+import {
+  normalizeOrderLines,
+  orderLimits,
+  priceOrderLines,
+} from '../order-lines';
+import type { OrderLimits, OrderLine, PricedOrderLine } from '../order-lines';
+import { ProductCatalog } from '../ports/product-catalog';
 
 const PRODUCER = 'order-service';
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
@@ -36,19 +46,25 @@ export class CreateOrderHandler implements ICommandHandler<
   CreateOrderCommand,
   CreatedOrderResult
 > {
+  private readonly limits: OrderLimits = orderLimits();
+
   constructor(
     private readonly orderRepository: OrderRepository,
     private readonly domainEventPublisher: DomainEventPublisher,
+    private readonly catalog: ProductCatalog,
   ) {}
 
   async execute(command: CreateOrderCommand): Promise<CreatedOrderResult> {
     const input = command.payload;
+    // Tudo que não depende do catálogo é validado antes de consultá-lo.
+    validateCreateOrderInput(input);
+    const lines = normalizeOrderLines(input.items, this.limits);
     const idempotencyKey = normalizeIdempotencyKey(input.idempotencyKey);
     if (!idempotencyKey) {
-      return this.create(input, undefined, undefined);
+      return this.priceAndCreate(input, lines, undefined, undefined);
     }
 
-    const requestHash = hashCreateOrderRequest(input);
+    const requestHash = hashCreateOrderRequest(input, lines);
     const customerId = String(input.customerId);
 
     const replay = await this.findReplay(
@@ -59,7 +75,12 @@ export class CreateOrderHandler implements ICommandHandler<
     if (replay) return replay;
 
     try {
-      return await this.create(input, idempotencyKey, requestHash);
+      return await this.priceAndCreate(
+        input,
+        lines,
+        idempotencyKey,
+        requestHash,
+      );
     } catch (err) {
       // Corrida: outra requisição com a mesma chave gravou primeiro. A nossa
       // transação já foi desfeita; devolvemos o pedido vencedor.
@@ -75,13 +96,32 @@ export class CreateOrderHandler implements ICommandHandler<
     }
   }
 
-  @Transactional()
-  private async create(
+  /**
+   * Preço e nome vêm do catálogo do inventory (ADR-011), lidos fora da
+   * transação para não segurar conexão durante o gRPC.
+   */
+  private async priceAndCreate(
     input: CreateOrderInput,
+    lines: OrderLine[],
     idempotencyKey: string | undefined,
     requestHash: string | undefined,
   ): Promise<CreatedOrderResult> {
-    const order = buildOrderFromCreateInput(input);
+    const offers = await this.catalog.offersFor(
+      input.shopId,
+      lines.map((line) => line.productId),
+    );
+    const priced = priceOrderLines(input.shopId, lines, offers);
+    return this.create(input, priced, idempotencyKey, requestHash);
+  }
+
+  @Transactional()
+  private async create(
+    input: CreateOrderInput,
+    lines: PricedOrderLine[],
+    idempotencyKey: string | undefined,
+    requestHash: string | undefined,
+  ): Promise<CreatedOrderResult> {
+    const order = buildOrderFromCreateInput(input, lines);
     const correlationId = newCorrelationId();
     await this.orderRepository.save(order, {
       correlationId,
@@ -140,19 +180,25 @@ function normalizeIdempotencyKey(
   return raw;
 }
 
-/** Hash estável do conteúdo que define o pedido (sem a própria chave). */
-export function hashCreateOrderRequest(input: CreateOrderInput): string {
+/**
+ * Hash estável do conteúdo que define o pedido (sem a própria chave). `v2`:
+ * sem preço nem nome, que agora vêm do catálogo (US-22); só produto e
+ * quantidade de cada linha já normalizada.
+ */
+export function hashCreateOrderRequest(
+  input: CreateOrderInput,
+  lines: OrderLine[],
+): string {
   const canonical = JSON.stringify({
     customerId: input.customerId,
     shopId: input.shopId,
     installments: input.installments,
-    items: (input.items ?? []).map((item) => [
-      item.shopProduct?.id ?? '',
-      item.quantity,
-      item.productPriceInCents,
-    ]),
+    // Ordenado: o mesmo carrinho em outra ordem é o mesmo pedido.
+    items: lines
+      .map((line) => [line.productId, line.quantity] as const)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
   });
-  return createHash('sha256').update(canonical).digest('hex');
+  return `v2:${createHash('sha256').update(canonical).digest('hex')}`;
 }
 
 function isUniqueViolation(err: unknown): boolean {

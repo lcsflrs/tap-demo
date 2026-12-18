@@ -47,7 +47,7 @@ export class CreateXHandler implements ICommandHandler<CreateXCommand, CreateXRe
 
 ### Regras duras do handler
 
-1. **Sempre `@Transactional()`.** Sem exceção. Event store + outbox + repositório precisam da mesma tx.
+1. **Sempre `@Transactional()`.** Event store + outbox + repositório precisam da mesma tx. Única exceção de forma (não de regra): handler que faz leitura síncrona externa antes de gravar (o catálogo no `CreateOrderHandler`, [ADR-011](../../../docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)) anota o método privado que grava, chamado depois da leitura, para o gRPC não segurar conexão Prisma. Toda escrita continua dentro de uma única tx.
 2. **Dependências via construtor** — nunca usar `@Inject(TOKEN)` com string. Injete a classe `abstract` (`OrderRepository`, `DomainEventPublisher`).
 3. **`PRODUCER = '<serviço>-service'`** como constante no topo do arquivo (`'order-service'`, `'payment-service'`, `'inventory-service'`). É o identificador do serviço no envelope.
 4. **Não publicar eventos manualmente.** Sempre `domainEventPublisher.publishFrom(aggregate, { producer })`.
@@ -60,6 +60,9 @@ export class CreateXHandler implements ICommandHandler<CreateXCommand, CreateXRe
 - Função `buildXFromCreateInput(input)` — pura, sem estado.
 - Responsável por:
   1. Validar input (`validateCreateXInput`, lançando `BadRequestException` com mensagem amigável).
+     - No `createOrder`, o input traz só `productId` e `quantity` por item. `shopProduct` e `productPriceInCents` são legados e ignorados; `shopProduct.id` vale como fallback do id.
+     - O nome e o preço vêm do catálogo do `inventory` (porta `ProductCatalog`, ADR-011), consultado pelo handler antes da transação.
+     - A factory recebe as ofertas já resolvidas.
   2. Converter primitivos em VOs (`new Id(...)`, `Cents.create(...)`).
   3. Chamar `Aggregate.create(...)` e converter erros de domínio em `BadRequestException`.
 - Nome da função no padrão `build<Entidade>From<Origem>Input`.

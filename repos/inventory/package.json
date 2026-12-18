@@ -21,6 +21,9 @@
     "test:watch": "bun test --watch"
   },
   "dependencies": {
+    "@grpc/grpc-js": "^1.12.6",
+    "@grpc/proto-loader": "^0.7.15",
+    "@tap/contracts": "workspace:*",
     "@tap/kernel": "workspace:*",
     "@apollo/server": "^5.5.0",
     "@as-integrations/express5": "^1.1.2",

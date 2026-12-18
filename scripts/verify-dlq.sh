@@ -4,7 +4,7 @@
 #   confirm the order converges to COMPLETED via consumer retry.
 #
 # Prerequisites:
-#   - bun run dev:up && bun run db:migrate
+#   - bun run dev:up && bun run db:migrate && bun run db:seed (catálogo demo, US-22)
 #   - bun run dev:all (order, payment, inventory, api-gateway at least)
 #   - jq and curl available
 #
@@ -33,7 +33,7 @@ echo "==> Creating an order via api-gateway"
 CREATE_RESP="$(curl -sS "$GATEWAY_GQL" \
   -H 'content-type: application/json' \
   -H "authorization: Bearer $TOKEN" \
-  -d '{"query":"mutation { createOrder(input: { shopId: 1, installments: 1, items: [{ shopProduct: { id: \"p1\", name: \"Widget\", shopId: 1, priceInCents: 1000 }, quantity: 1, productPriceInCents: 1000 }] }) { id status } }"}')"
+  -d '{"query":"mutation { createOrder(input: { shopId: 1, installments: 1, items: [{ productId: \"demo-brahma-350\", quantity: 1 }] }) { id status } }"}')"
 ORDER_ID="$(echo "$CREATE_RESP" | jq -r '.data.createOrder.id // empty')"
 if [[ -z "$ORDER_ID" ]]; then
   echo "Failed to create order: $CREATE_RESP" >&2

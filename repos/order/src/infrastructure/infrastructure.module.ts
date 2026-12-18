@@ -17,6 +17,7 @@ import {
 } from '@tap/kernel/infrastructure';
 import { OrderRepository } from 'src/domain/repositories/order.repository';
 import { OrderPrismaRepository } from './repositories/order-prisma.repository';
+import { InventoryCatalogModule } from './clients/inventory-catalog.module';
 import { OrderPrismaModule } from './prisma/prisma-kernel.module';
 
 @Module({
@@ -24,6 +25,7 @@ import { OrderPrismaModule } from './prisma/prisma-kernel.module';
     OrderPrismaModule,
     RabbitmqModule,
     OutboxModule,
+    InventoryCatalogModule,
     RetentionModule.forRoot([
       outboxPublishedRetention,
       processedInboundRetention,
@@ -44,6 +46,7 @@ import { OrderPrismaModule } from './prisma/prisma-kernel.module';
     },
   ],
   exports: [
+    InventoryCatalogModule,
     OrderPrismaModule,
     RabbitmqModule,
     OrderRepository,

@@ -23,9 +23,13 @@ message ShopProduct {
 }
 
 message OrderItem {
-  ShopProduct shop_product = 1;
+  // Legado (US-22): só shop_product.id é usado, como fallback de product_id;
+  // nome e preço vêm do catálogo do inventory (ADR-011).
+  ShopProduct shop_product = 1 [deprecated = true];
   int32 quantity = 2;
-  int32 product_price_in_cents = 3;
+  // Ignorado (US-22): o preço vem do catálogo.
+  int32 product_price_in_cents = 3 [deprecated = true];
+  string product_id = 4;
 }
 
 message CreateOrderRequest {

@@ -97,9 +97,10 @@ enum OrderFailurePhase {
 }
 
 input OrderItemInput {
-  productPriceInCents: Int!
+  productId: String
+  productPriceInCents: Int @deprecated(reason: "Ignorado: o preço vem do catálogo")
   quantity: Int!
-  shopProduct: ShopProductInput!
+  shopProduct: ShopProductInput @deprecated(reason: "Use productId; nome e preço vêm do catálogo")
 }
 
 type OrderModel {
@@ -132,7 +133,7 @@ type Query {
 
 input ShopProductInput {
   id: String!
-  name: String!
-  priceInCents: Int!
-  shopId: Int!
+  name: String
+  priceInCents: Int
+  shopId: Int
 }

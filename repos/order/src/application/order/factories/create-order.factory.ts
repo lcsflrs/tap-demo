@@ -5,41 +5,37 @@ import { Id } from '@tap/kernel/domain';
 import { Order } from 'src/domain/model/order.aggregate';
 import { OrderItem } from 'src/domain/model/order-item.entity';
 import { CreateOrderInput } from '../dto/create-order.input';
+import type { PricedOrderLine } from '../order-lines';
 
 export function validateCreateOrderInput(input: CreateOrderInput): void {
   if (!Number.isInteger(input.customerId) || input.customerId <= 0) {
     throw new BadRequestException('customerId must be a positive integer');
   }
-  const installments = input.installments;
-  if (![1, 2, 3].includes(installments)) {
+  if (!Number.isInteger(input.shopId) || input.shopId <= 0) {
+    throw new BadRequestException('shopId must be a positive integer');
+  }
+  if (![1, 2, 3].includes(input.installments)) {
     throw new BadRequestException('installments must be 1, 2, or 3');
-  }
-  if (!input.items?.length) {
-    throw new BadRequestException('items must not be empty');
-  }
-  for (const item of input.items) {
-    if (item.quantity <= 0) {
-      throw new BadRequestException('each item quantity must be > 0');
-    }
-    if (item.shopProduct.shopId !== input.shopId) {
-      throw new BadRequestException(
-        'each item shopProduct.shopId must match order shopId',
-      );
-    }
   }
 }
 
-/** Monta o agregado `Order` a partir do input GraphQL (id do pedido = UUID novo). */
-export function buildOrderFromCreateInput(input: CreateOrderInput): Order {
+/**
+ * Monta o agregado `Order` com nome e preço do catálogo (US-22): o que o
+ * cliente mandou de preço nunca chega aqui. Id do pedido = UUID novo.
+ */
+export function buildOrderFromCreateInput(
+  input: CreateOrderInput,
+  lines: PricedOrderLine[],
+): Order {
   validateCreateOrderInput(input);
   const orderId = new Id(randomUUID());
-  const items = input.items.map((row) =>
+  const items = lines.map((line) =>
     OrderItem.create(
       orderId,
-      new Id(row.shopProduct.id),
-      row.shopProduct.name,
-      row.quantity,
-      Cents.create(row.productPriceInCents),
+      new Id(line.productId),
+      line.name,
+      line.quantity,
+      Cents.create(line.unitPriceInCents),
     ),
   );
   try {

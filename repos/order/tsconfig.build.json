@@ -6,6 +6,7 @@
     "moduleResolution": "node",
     "paths": {
       "@tap/contracts/order/v1": ["../contracts/dist/order/v1/index"],
+      "@tap/contracts/inventory/v1": ["../contracts/dist/inventory/v1/index"],
       "@tap/contracts/proto-path": ["../contracts/dist/proto-path"],
       "@tap/kernel/domain": ["../kernel/dist/domain/index"],
       "@tap/kernel/application": ["../kernel/dist/application/index"],

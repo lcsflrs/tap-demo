@@ -14,6 +14,11 @@ const AUTH_NEST_CLI_FALLBACKS = [
   'dist/src/contracts/proto/auth/v1/auth.proto',
 ] as const;
 
+const INVENTORY_NEST_CLI_FALLBACKS = [
+  'dist/contracts/proto/inventory/v1/inventory.proto',
+  'dist/src/contracts/proto/inventory/v1/inventory.proto',
+] as const;
+
 const PAYMENT_NEST_CLI_FALLBACKS = [
   'dist/contracts/proto/payment/v1/payment.proto',
   'dist/src/contracts/proto/payment/v1/payment.proto',
@@ -55,6 +60,14 @@ export function resolveAuthProtoPath(): string {
     '@tap/contracts/proto/auth/v1/auth.proto',
     AUTH_NEST_CLI_FALLBACKS,
     'auth.proto',
+  );
+}
+
+export function resolveInventoryProtoPath(): string {
+  return resolveProtoPath(
+    '@tap/contracts/proto/inventory/v1/inventory.proto',
+    INVENTORY_NEST_CLI_FALLBACKS,
+    'inventory.proto',
   );
 }
 

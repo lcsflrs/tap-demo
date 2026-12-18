@@ -19,15 +19,12 @@ export function mapProtoToCreateOrderInput(
     shopId: req.shopId,
     installments: req.installments,
     idempotencyKey: req.idempotencyKey || undefined,
+    // Nome e preço do request são ignorados (US-22); shop_product.id é só
+    // fallback do product_id, resolvido em normalizeOrderLines.
     items: (req.items ?? []).map((item) => ({
       quantity: item.quantity,
-      productPriceInCents: item.productPriceInCents,
-      shopProduct: {
-        id: item.shopProduct?.id ?? '',
-        name: item.shopProduct?.name ?? '',
-        shopId: item.shopProduct?.shopId ?? req.shopId,
-        priceInCents: item.shopProduct?.priceInCents ?? 0,
-      },
+      productId: item.productId || null,
+      shopProduct: item.shopProduct?.id ? { id: item.shopProduct.id } : null,
     })),
   };
 }

@@ -26,7 +26,7 @@
 
 ## Transações
 
-- **Toda operação de escrita** passa por handler anotado `@Transactional()`.
+- **Toda operação de escrita** passa por handler anotado `@Transactional()`. Exceção de forma: leitura síncrona externa antes de gravar (ADR-011) fica fora da tx, e o `@Transactional()` vai no método privado que grava (ver doc 04).
 - Adapters em infra usam `TransactionHost<TransactionalAdapterPrisma>` e acessam `this.txHost.tx`.
 - **Não** chamar `$transaction` do Prisma diretamente — quebra o CLS.
 

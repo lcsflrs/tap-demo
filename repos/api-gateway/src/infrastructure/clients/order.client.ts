@@ -1,6 +1,7 @@
 import { status } from '@grpc/grpc-js';
 import {
   BadGatewayException,
+  BadRequestException,
   ConflictException,
   GatewayTimeoutException,
   Inject,
@@ -93,7 +94,12 @@ export class OrderClient implements OnModuleInit {
       );
 
       if (code === status.UNAVAILABLE) {
-        return new ServiceUnavailableException('order service unavailable');
+        // Order fora ou dependência dele fora (catálogo, US-22).
+        return new ServiceUnavailableException('service unavailable');
+      }
+      if (code === status.INVALID_ARGUMENT && op === 'createOrder') {
+        // Pedido recusado pelo order (produto fora do catálogo etc.): 4xx (US-22).
+        return new BadRequestException(message);
       }
       if (code === status.DEADLINE_EXCEEDED) {
         return new GatewayTimeoutException('order service timed out');
@@ -140,8 +146,10 @@ export class OrderClient implements OnModuleInit {
     if (typeof candidate.code !== 'number') {
       return null;
     }
+    // `details` é o texto do servidor; `message` do grpc-js vem prefixado
+    // com o código ("3 INVALID_ARGUMENT: ...") e não deve chegar ao usuário.
     const message =
-      candidate.message ?? candidate.details ?? 'Unknown gRPC error';
+      candidate.details || candidate.message || 'Unknown gRPC error';
     return { code: candidate.code, message };
   }
 }

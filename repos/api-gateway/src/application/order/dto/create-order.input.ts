@@ -1,30 +1,44 @@
 import { Field, InputType, Int } from '@nestjs/graphql';
 
+/** Legado (US-22): só `id` é usado, como fallback de `productId`. */
 @InputType()
 export class ShopProductInput {
   @Field()
   id: string;
 
-  @Field()
-  name: string;
+  @Field({ nullable: true })
+  name?: string | null;
 
-  @Field(() => Int)
-  shopId: number;
+  @Field(() => Int, { nullable: true })
+  shopId?: number | null;
 
-  @Field(() => Int)
-  priceInCents: number;
+  @Field(() => Int, { nullable: true })
+  priceInCents?: number | null;
 }
 
 @InputType()
 export class OrderItemInput {
-  @Field(() => ShopProductInput)
-  shopProduct: ShopProductInput;
+  @Field({
+    nullable: true,
+    description:
+      'Produto do catálogo; nome e preço são resolvidos no backend (US-22)',
+  })
+  productId?: string | null;
+
+  @Field(() => ShopProductInput, {
+    nullable: true,
+    deprecationReason: 'Use productId; nome e preço vêm do catálogo',
+  })
+  shopProduct?: ShopProductInput | null;
 
   @Field(() => Int)
   quantity: number;
 
-  @Field(() => Int)
-  productPriceInCents: number;
+  @Field(() => Int, {
+    nullable: true,
+    deprecationReason: 'Ignorado: o preço vem do catálogo',
+  })
+  productPriceInCents?: number | null;
 }
 
 @InputType()

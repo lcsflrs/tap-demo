@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package tap.inventory.v1;
+
+// Catálogo do inventory (ADR-011): leitura síncrona usada pelo order no
+// createOrder. Só consulta; a saga continua por eventos.
+service CatalogService {
+  rpc GetShopOffers(GetShopOffersRequest) returns (GetShopOffersResponse);
+}
+
+message GetShopOffersRequest {
+  int32 shop_id = 1;
+  repeated string product_ids = 2;
+}
+
+// Oferta de um produto numa loja. Produtos sem oferta na loja não aparecem.
+message ShopOffer {
+  string product_id = 1;
+  string name = 2;
+  int32 price_in_cents = 3;
+  bool active = 4;
+}
+
+message GetShopOffersResponse {
+  repeated ShopOffer offers = 1;
+}
