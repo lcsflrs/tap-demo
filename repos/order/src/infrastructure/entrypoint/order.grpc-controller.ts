@@ -12,6 +12,8 @@ import type {
 import { EventTimelineQuery } from 'src/application/event-log/queries/event-timeline.handler';
 import { CreateOrderCommand } from 'src/application/order/commands/create-order.handler';
 import { OrderByIdQuery } from 'src/application/order/queries/order-by-id.handler';
+import { NotFoundException } from '@nestjs/common';
+import type { OrderReadScope } from 'src/application/@shared/order-read-scope';
 import { GrpcExceptionFilter } from '../filters/grpc-exception.filter';
 import {
   mapCreatedOrderToProto,
@@ -39,7 +41,11 @@ export class OrderGrpcController {
 
   @GrpcMethod('OrderService', 'GetOrderById')
   async getOrderById(request: GetOrderByIdRequest): Promise<OrderResponse> {
-    const order = await this.queryBus.execute(new OrderByIdQuery(request.id));
+    const scope = customerScope(request.customerId);
+    if (!scope) throw new NotFoundException(`Order ${request.id} not found`);
+    const order = await this.queryBus.execute(
+      new OrderByIdQuery(request.id, scope),
+    );
     return mapOrderModelToProto(order);
   }
 
@@ -47,9 +53,21 @@ export class OrderGrpcController {
   async getEventTimeline(
     request: GetEventTimelineRequest,
   ): Promise<GetEventTimelineResponse> {
+    const scope = customerScope(request.customerId);
+    if (!scope) return mapEventTimelineToProto([]);
     const entries = await this.queryBus.execute(
-      new EventTimelineQuery(request.correlationId),
+      new EventTimelineQuery(request.correlationId, scope),
     );
     return mapEventTimelineToProto(entries);
   }
+}
+
+/**
+ * O gRPC só lê com dono: `customer_id` ausente (caller antigo, grpcurl), zero
+ * ou negativo nega, em vez de cair na leitura sem dono do GraphQL de debug.
+ */
+function customerScope(customerId: number | undefined): OrderReadScope | null {
+  return Number.isInteger(customerId) && customerId > 0
+    ? { kind: 'customer', customerId }
+    : null;
 }

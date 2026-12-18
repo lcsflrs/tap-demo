@@ -62,7 +62,12 @@ export class GatewayJwtService {
       throw new UnauthorizedException('Token expired');
     }
     const customerId = Number(parsed.sub);
-    if (!Number.isInteger(customerId) || customerId <= 0) {
+    // customer_id é int32 no proto: acima disso daria a volta no fio.
+    if (
+      !Number.isInteger(customerId) ||
+      customerId <= 0 ||
+      customerId > 2147483647
+    ) {
       throw new UnauthorizedException('Invalid token');
     }
     return {

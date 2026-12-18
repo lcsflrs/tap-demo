@@ -47,6 +47,8 @@ message CreatedOrderResponse {
 
 message GetOrderByIdRequest {
   string id = 1;
+  // Dono, tirado do JWT pelo gateway (US-21). Ausente ou <= 0: pedido não encontrado.
+  int32 customer_id = 2;
 }
 
 message OrderResponse {
@@ -60,6 +62,8 @@ message OrderResponse {
 
 message GetEventTimelineRequest {
   string correlation_id = 1;
+  // Dono, tirado do JWT pelo gateway (US-21). Fluxo alheio ou dono ausente: lista vazia.
+  int32 customer_id = 2;
 }
 
 message EventLogEntry {

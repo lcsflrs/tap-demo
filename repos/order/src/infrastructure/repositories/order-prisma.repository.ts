@@ -127,4 +127,12 @@ export class OrderPrismaRepository extends OrderRepository {
     });
     return row ? OrderMapper.toDomain(row) : null;
   }
+
+  async findCustomerIds(ids: Id[]): Promise<Map<string, string>> {
+    const rows = await this.txHost.tx.order.findMany({
+      where: { id: { in: ids.map((id) => id.toJSON()) } },
+      select: { id: true, customerId: true },
+    });
+    return new Map(rows.map((row) => [row.id, row.customerId]));
+  }
 }

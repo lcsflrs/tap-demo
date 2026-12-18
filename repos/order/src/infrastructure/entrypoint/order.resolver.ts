@@ -5,6 +5,8 @@ import { CreateOrderInput } from '../../application/order/dto/create-order.input
 import { CreatedOrder } from '../../application/order/dto/created-order.model';
 import { OrderModel } from '../../application/order/dto/order.model';
 import { OrderByIdQuery } from '../../application/order/queries/order-by-id.handler';
+// O GraphQL do order é debug (ADR-003): lê sem dono, atrás do bind interno.
+import { ANY_READER } from 'src/application/@shared/order-read-scope';
 
 @Resolver()
 export class OrderResolver {
@@ -22,6 +24,6 @@ export class OrderResolver {
 
   @Query(() => OrderModel, { description: 'Busca pedido por ID' })
   orderById(@Args('id') id: string): Promise<OrderModel> {
-    return this.queryBus.execute(new OrderByIdQuery(id));
+    return this.queryBus.execute(new OrderByIdQuery(id, ANY_READER));
   }
 }

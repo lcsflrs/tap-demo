@@ -29,8 +29,15 @@ export class OrderItemInput {
 
 @InputType()
 export class CreateOrderInput {
-  @Field(() => Int)
-  customerId: number;
+  /**
+   * Obsoleto (US-21): o dono vem do token. Se vier, tem de ser igual ao do
+   * token; senão o gateway responde 403.
+   */
+  @Field(() => Int, {
+    nullable: true,
+    deprecationReason: 'O dono do pedido vem do token de acesso',
+  })
+  customerId?: number | null;
 
   @Field(() => Int)
   shopId: number;

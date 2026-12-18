@@ -41,7 +41,7 @@ type CardTokenizationSession {
 }
 
 input CreateOrderInput {
-  customerId: Int!
+  customerId: Int @deprecated(reason: "O dono do pedido vem do token de acesso")
 
   """
   Chave de idempotência gerada pelo cliente (UUID). Repetir a chave devolve o mesmo pedido.
