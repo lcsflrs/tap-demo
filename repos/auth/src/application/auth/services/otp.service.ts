@@ -5,8 +5,8 @@ import {
   HttpStatus,
   Injectable,
 } from "@nestjs/common";
-import { PrismaClient } from "../../../../generated/prisma/client";
 import { resolveFixedOtpCode, resolveSecret } from "../config/runtime-env";
+import { EmailOtpStore } from "../ports/email-otp-store";
 
 const DEFAULT_TTL_SECONDS = 600;
 const DEFAULT_MAX_ATTEMPTS = 5;
@@ -27,7 +27,7 @@ export class OtpService {
   );
   private readonly fixedCode = resolveFixedOtpCode();
 
-  constructor(private readonly prisma: PrismaClient) {}
+  constructor(private readonly store: EmailOtpStore) {}
 
   get ttlSeconds(): number {
     return Number(process.env.AUTH_OTP_TTL_SECONDS ?? DEFAULT_TTL_SECONDS);
@@ -55,10 +55,7 @@ export class OtpService {
       throw new BadRequestException("fullName is required");
     }
 
-    const latest = await this.prisma.emailOtp.findFirst({
-      where: { email: normalizedEmail, consumedAt: null },
-      orderBy: { createdAt: "desc" },
-    });
+    const latest = await this.store.latestActive(normalizedEmail);
 
     if (latest) {
       const elapsedMs = Date.now() - latest.createdAt.getTime();
@@ -70,26 +67,25 @@ export class OtpService {
       }
     }
 
-    await this.prisma.emailOtp.updateMany({
-      where: { email: normalizedEmail, consumedAt: null },
-      data: { consumedAt: new Date() },
-    });
+    await this.store.invalidateActive(normalizedEmail);
 
     const code = issueOtpCode(this.fixedCode);
     const expiresAt = new Date(Date.now() + this.ttlSeconds * 1000);
 
-    await this.prisma.emailOtp.create({
-      data: {
-        email: normalizedEmail,
-        fullName: name,
-        codeHash: this.hash(code),
-        expiresAt,
-      },
+    await this.store.create({
+      email: normalizedEmail,
+      fullName: name,
+      codeHash: this.hash(code),
+      expiresAt,
     });
 
     return { expiresInSeconds: this.ttlSeconds };
   }
 
+  /**
+   * Verificação atômica (ADR-012, AC5). Precisa rodar **fora** de transação:
+   * a tentativa reservada tem que persistir mesmo quando a resposta é 400.
+   */
   async verify(
     email: string,
     code: string,
@@ -97,37 +93,38 @@ export class OtpService {
     const normalizedEmail = email.toLowerCase().trim();
     this.assertEmail(normalizedEmail);
 
-    const otp = await this.prisma.emailOtp.findFirst({
-      where: { email: normalizedEmail, consumedAt: null },
-      orderBy: { createdAt: "desc" },
-    });
-
-    if (!otp || otp.expiresAt.getTime() < Date.now()) {
+    const otp = await this.store.latestActive(normalizedEmail);
+    if (!otp || otp.expiresAt.getTime() <= Date.now()) {
       throw new BadRequestException("Invalid or expired code");
     }
-
     if (otp.attempts >= this.maxAttempts) {
-      throw new HttpException(
-        "Too many invalid attempts",
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+      throw this.tooManyAttempts();
     }
 
-    const matches = this.hashesMatch(this.hash(code.trim()), otp.codeHash);
-    if (!matches) {
-      await this.prisma.emailOtp.update({
-        where: { id: otp.id },
-        data: { attempts: { increment: 1 } },
-      });
+    // Reserva a tentativa antes de comparar: verifies em paralelo não passam
+    // do teto, e a tentativa certa também conta.
+    if (!(await this.store.reserveAttempt(otp.id, this.maxAttempts))) {
+      if (otp.attempts + 1 >= this.maxAttempts) throw this.tooManyAttempts();
       throw new BadRequestException("Invalid or expired code");
     }
 
-    await this.prisma.emailOtp.update({
-      where: { id: otp.id },
-      data: { consumedAt: new Date() },
-    });
+    if (!this.hashesMatch(this.hash(code.trim()), otp.codeHash)) {
+      throw new BadRequestException("Invalid or expired code");
+    }
+
+    // Só um verify consome: o outro, com o mesmo código, recebe 400.
+    if (!(await this.store.consume(otp.id))) {
+      throw new BadRequestException("Invalid or expired code");
+    }
 
     return { email: normalizedEmail, fullName: otp.fullName };
+  }
+
+  private tooManyAttempts(): HttpException {
+    return new HttpException(
+      "Too many invalid attempts",
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
   }
 
   private assertEmail(email: string): void {
