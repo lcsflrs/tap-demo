@@ -18,6 +18,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-010](./ADR-010-retencao-de-tabelas-de-infraestrutura.md) | Retenção em lotes de outbox, dedupe e OTP; event store sem purga | Aceito |
 | [ADR-011](./ADR-011-catalogo-no-inventory-leitura-sincrona.md) | Preço do pedido vem do catálogo do `inventory`, lido por gRPC antes da transação | Aceito |
 | [ADR-012](./ADR-012-segredos-otp-e-google-no-auth.md) | Segredos obrigatórios, OTP por e-mail (SMTP) e Google com audience no `auth` | Aceito |
+| [ADR-013](./ADR-013-autenticacao-e-escopo-no-realtime.md) | JWT no handshake, escopo por dono e monitor por flag no `realtime` | Aceito |
 
 ## Como registrar uma nova decisão
 
