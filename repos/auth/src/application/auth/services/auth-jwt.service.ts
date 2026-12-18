@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { Injectable } from "@nestjs/common";
+import { resolveSecret } from "../config/runtime-env";
 import type { UserRecord } from "src/domain/repositories/user.repository";
 
 const DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -13,11 +14,15 @@ function base64Url(input: Buffer | string): string {
     .replace(/\//g, "_");
 }
 
+export const EXAMPLE_JWT_SECRET = "dev-auth-jwt-secret-change-me";
+
 @Injectable()
 export class AuthJwtService {
-  private get secret(): string {
-    return process.env.AUTH_JWT_SECRET ?? "dev-auth-jwt-secret-change-me";
-  }
+  // Lido no construtor: sem segredo válido o Nest não sobe (ADR-012).
+  private readonly secret = resolveSecret(
+    "AUTH_JWT_SECRET",
+    EXAMPLE_JWT_SECRET,
+  );
 
   private get ttlSeconds(): number {
     return Number(process.env.AUTH_JWT_TTL_SECONDS ?? DEFAULT_TTL_SECONDS);

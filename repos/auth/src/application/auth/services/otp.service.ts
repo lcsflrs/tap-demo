@@ -4,36 +4,33 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  Logger,
 } from "@nestjs/common";
 import { PrismaClient } from "../../../../generated/prisma/client";
+import { resolveFixedOtpCode, resolveSecret } from "../config/runtime-env";
 
 const DEFAULT_TTL_SECONDS = 600;
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_RESEND_COOLDOWN_SECONDS = 30;
-export const NON_PROD_OTP_CODE = "123456";
+export const EXAMPLE_OTP_PEPPER = "dev-otp-pepper-change-me";
 
-export function issueOtpCode(
-  nodeEnv: string | undefined = process.env.NODE_ENV,
-): string {
-  if (nodeEnv === "production") {
-    return String(randomInt(0, 1_000_000)).padStart(6, "0");
-  }
-  return NON_PROD_OTP_CODE;
+/** Código do pedido: o fixo (só dev/test, ADR-012) ou aleatório de 6 dígitos. */
+export function issueOtpCode(fixedCode: string | null): string {
+  return fixedCode ?? String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
 @Injectable()
 export class OtpService {
-  private readonly logger = new Logger(OtpService.name);
+  // Lidos no construtor: configuração inválida impede o boot (ADR-012).
+  private readonly pepper = resolveSecret(
+    "AUTH_OTP_PEPPER",
+    EXAMPLE_OTP_PEPPER,
+  );
+  private readonly fixedCode = resolveFixedOtpCode();
 
   constructor(private readonly prisma: PrismaClient) {}
 
   get ttlSeconds(): number {
     return Number(process.env.AUTH_OTP_TTL_SECONDS ?? DEFAULT_TTL_SECONDS);
-  }
-
-  private get pepper(): string {
-    return process.env.AUTH_OTP_PEPPER ?? "dev-otp-pepper-change-me";
   }
 
   private get maxAttempts(): number {
@@ -78,7 +75,7 @@ export class OtpService {
       data: { consumedAt: new Date() },
     });
 
-    const code = issueOtpCode();
+    const code = issueOtpCode(this.fixedCode);
     const expiresAt = new Date(Date.now() + this.ttlSeconds * 1000);
 
     await this.prisma.emailOtp.create({
@@ -89,12 +86,6 @@ export class OtpService {
         expiresAt,
       },
     });
-
-    if (process.env.NODE_ENV !== "production") {
-      this.logger.log(
-        `OTP for ${normalizedEmail}: ${code} (expires ${expiresAt.toISOString()})`,
-      );
-    }
 
     return { expiresInSeconds: this.ttlSeconds };
   }
