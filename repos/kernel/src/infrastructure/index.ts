@@ -7,7 +7,10 @@ export {
   type OutboxHealthSnapshot,
 } from './outbox/outbox-health';
 export { OutboxModule } from './outbox/outbox.module';
-export { OutboxWorkerService } from './outbox/outbox-worker.service';
+export {
+  OutboxWorkerService,
+  assertSchemaName,
+} from './outbox/outbox-worker.service';
 export { PrismaOutbox } from './outbox/prisma-outbox';
 export { extractSchemaFromUrl } from './prisma/extract-schema';
 export type {
@@ -22,6 +25,7 @@ export { PrismaService } from './prisma/prisma.service';
 export {
   DOMAIN_EVENT_DELEGATE,
   KERNEL_PRISMA_CLIENT,
+  PRISMA_MODULE_OPTIONS,
 } from './prisma/prisma.tokens';
 export type { DomainEventDelegateName } from './prisma/prisma.tokens';
 export { PrismaProcessedInboundEventRepository } from './processed-inbound/prisma-processed-inbound-event.repository';
