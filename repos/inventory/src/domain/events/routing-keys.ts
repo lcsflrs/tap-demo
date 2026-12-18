@@ -8,3 +8,7 @@ export const INVENTORY_RESERVED_ROUTING_KEY = 'inventory.reserved';
 export const INVENTORY_FAILED_ROUTING_KEY = 'inventory.failed';
 export const INVENTORY_CONFIRMED_ROUTING_KEY = 'inventory.confirmed';
 export const INVENTORY_RELEASED_ROUTING_KEY = 'inventory.released';
+export const INVENTORY_STOCK_ADJUSTED_ROUTING_KEY = 'inventory.stock-adjusted';
+/** Chave de dedupe da mutation adjustStock (não é publicada). */
+export const INVENTORY_STOCK_ADJUST_REQUESTED_KEY =
+  'inventory.stock-adjust-requested';

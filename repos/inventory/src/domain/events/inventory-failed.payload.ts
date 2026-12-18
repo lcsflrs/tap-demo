@@ -4,4 +4,9 @@ export type InventoryFailedPayload = {
   orderId: string;
   reason: string;
   failedAt: string;
+  /** Campos opcionais da US-29 (aditivos, versão 1). */
+  code?: 'OUT_OF_STOCK' | 'SIMULATED';
+  productId?: string;
+  requested?: number;
+  available?: number;
 };

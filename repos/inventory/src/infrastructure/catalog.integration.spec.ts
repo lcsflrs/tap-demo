@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Pool } from 'pg';
 import { PrismaClient } from '../../generated/prisma/client';
@@ -19,7 +19,7 @@ let pool: Pool;
 
 function sqlFor(file: string): string {
   return readFileSync(join(__dirname, '../../prisma', file), 'utf8')
-    .replaceAll('"inventory".', `"${SCHEMA}".`)
+    .replaceAll('"inventory"', `"${SCHEMA}"`)
     .replace(
       /SET search_path TO inventory;/,
       `SET search_path TO "${SCHEMA}";`,
@@ -38,8 +38,13 @@ async function runScript(sql: string): Promise<void> {
 beforeAll(async () => {
   if (!DATABASE_URL) return;
   pool = new Pool({ connectionString: DATABASE_URL });
-  await runScript(`CREATE SCHEMA "${SCHEMA}"`);
-  await runScript(sqlFor('migrations/20261218090000_catalog/migration.sql'));
+  // Todas as migrations: o seed também cria o estoque (US-29).
+  const migrations = readdirSync(join(__dirname, '../../prisma/migrations'))
+    .filter((dir) => /^\d+_/.test(dir))
+    .sort();
+  for (const dir of migrations) {
+    await runScript(sqlFor(`migrations/${dir}/migration.sql`));
+  }
   await runScript(sqlFor('seed/demo-catalog.sql'));
   prisma = new PrismaClient({
     adapter: new PrismaPg(pool, { schema: SCHEMA }),

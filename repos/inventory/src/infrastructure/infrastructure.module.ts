@@ -20,6 +20,13 @@ import { InventoryReservationPrismaRepository } from './repositories/inventory-r
 import { ShopOfferCatalog } from 'src/application/catalog/shop-offer-catalog';
 import { InventoryPrismaModule } from './prisma/prisma-kernel.module';
 import { ShopOfferPrismaCatalog } from './repositories/shop-offer-prisma.catalog';
+import { StockItemPrismaRepository } from './repositories/stock-item-prisma.repository';
+import {
+  RandomReservationFailureSimulator,
+  parseFailureRate,
+} from './simulation/random-reservation-failure.simulator';
+import { ReservationFailureSimulator } from 'src/application/inventory/reservation-failure-simulator';
+import { StockRepository } from 'src/domain/repositories/stock.repository';
 
 @Module({
   imports: [
@@ -36,6 +43,15 @@ import { ShopOfferPrismaCatalog } from './repositories/shop-offer-prisma.catalog
     InventoryReservationPrismaRepository,
     ShopOfferPrismaCatalog,
     { provide: ShopOfferCatalog, useExisting: ShopOfferPrismaCatalog },
+    StockItemPrismaRepository,
+    { provide: StockRepository, useExisting: StockItemPrismaRepository },
+    {
+      provide: ReservationFailureSimulator,
+      useFactory: () =>
+        new RandomReservationFailureSimulator(
+          parseFailureRate(process.env.INVENTORY_SIMULATE_FAILURE_RATE),
+        ),
+    },
     PrismaDomainEventStore,
     PrismaOutbox,
     PrismaProcessedInboundEventRepository,
@@ -55,6 +71,8 @@ import { ShopOfferPrismaCatalog } from './repositories/shop-offer-prisma.catalog
     RabbitmqModule,
     InventoryReservationRepository,
     ShopOfferCatalog,
+    StockRepository,
+    ReservationFailureSimulator,
     DomainEventStore,
     Outbox,
     ProcessedInboundEventRepository,

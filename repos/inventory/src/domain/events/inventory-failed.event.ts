@@ -1,5 +1,6 @@
 import { Id } from '@tap/kernel/domain';
 import { DomainEvent } from '@tap/kernel/domain';
+import type { ReservationFailure } from '../model/reservation-failure';
 import { InventoryFailedPayload } from './inventory-failed.payload';
 import { INVENTORY_FAILED_ROUTING_KEY } from './routing-keys';
 
@@ -12,6 +13,7 @@ export class InventoryFailedEvent extends DomainEvent<InventoryFailedPayload> {
     readonly reservationId: Id,
     readonly orderId: Id,
     readonly reason: string,
+    readonly failure?: ReservationFailure,
   ) {
     super();
   }
@@ -38,6 +40,7 @@ export class InventoryFailedEvent extends DomainEvent<InventoryFailedPayload> {
       orderId: this.orderId.toJSON(),
       reason: this.reason,
       failedAt: this.occurredAt.toISOString(),
+      ...this.failure,
     };
   }
 }

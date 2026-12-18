@@ -11,6 +11,7 @@ const EVENT_LABELS: Record<string, string> = {
   "inventory.failed": "Falha na reserva",
   "inventory.confirmed": "Estoque confirmado",
   "inventory.released": "Estoque liberado",
+  "inventory.stock-adjusted": "Estoque ajustado",
   "payment.approved": "Pagamento aprovado",
   "payment.failed": "Pagamento recusado",
 };

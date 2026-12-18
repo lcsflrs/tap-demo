@@ -36,6 +36,12 @@ export class OrderInventoryReservationRequestedConsumer implements OnModuleInit 
             'Invalid order.inventory-reservation-requested envelope',
           );
         }
+        const shopId = envelope.payload.shopId;
+        if (!Number.isInteger(shopId) || shopId <= 0) {
+          throw new PoisonMessageError(
+            'order.inventory-reservation-requested without a valid shopId',
+          );
+        }
         const items: ReserveInventoryItem[] = envelope.payload.items.map(
           (item) => ({
             productId: item.shopProduct.id,
@@ -46,6 +52,7 @@ export class OrderInventoryReservationRequestedConsumer implements OnModuleInit 
         await this.commandBus.execute(
           new ReserveInventoryCommand(
             envelope.payload.orderId,
+            shopId,
             items,
             envelope.correlationId,
             envelope.eventId,

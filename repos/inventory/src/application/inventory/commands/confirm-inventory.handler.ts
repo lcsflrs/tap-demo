@@ -1,11 +1,13 @@
 import { Transactional } from '@nestjs-cls/transactional';
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommand, ICommandHandler } from '@nestjs/cqrs';
 import { Id } from '@tap/kernel/domain';
 import { ORDER_INVENTORY_CONFIRMATION_REQUESTED_ROUTING_KEY } from 'src/domain/events/routing-keys';
 import { ProcessedInboundEventRepository } from '@tap/kernel/domain';
+import { InventoryReservationStatus } from 'src/domain/model/inventory-reservation-status.enum';
 import { InventoryReservationRepository } from 'src/domain/repositories/inventory-reservation.repository';
 import { DomainEventPublisher } from '@tap/kernel/application';
+import { StockMovements } from '../stock-movements';
 
 const PRODUCER = 'inventory-service';
 
@@ -32,6 +34,7 @@ export class ConfirmInventoryHandler implements ICommandHandler<
     private readonly reservationRepository: InventoryReservationRepository,
     private readonly domainEventPublisher: DomainEventPublisher,
     private readonly processedInbound: ProcessedInboundEventRepository,
+    private readonly stockMovements: StockMovements,
   ) {}
 
   @Transactional()
@@ -63,8 +66,21 @@ export class ConfirmInventoryHandler implements ICommandHandler<
       );
     }
 
-    reservation.confirm();
-    await this.reservationRepository.update(reservation);
+    // Só quem faz a transição no banco move o saldo (ADR-014): repetição,
+    // reemissão do watchdog e confirm concorrente não movem de novo.
+    if (reservation.confirm()) {
+      const won = await this.reservationRepository.transition(
+        reservation,
+        InventoryReservationStatus.RESERVED,
+      );
+      if (!won) {
+        // Outra transação mudou o status: a mensagem volta e relê o estado.
+        throw new ConflictException(
+          `Reservation for order ${command.orderId} changed concurrently`,
+        );
+      }
+      await this.stockMovements.confirm(reservation);
+    }
 
     const { correlationId } = await this.domainEventPublisher.publishFrom(
       reservation,
