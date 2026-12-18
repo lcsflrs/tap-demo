@@ -19,6 +19,8 @@ Dois fluxos relacionados mas distintos:
 
 ## Store — Catálogo (`/store/products/[shopId]`)
 
+> **Catálogo migrado na US-30a ([ADR-015](../../../../docs/adr/ADR-015-compra-do-webclient-pelo-eda.md)):** o webclient lê `shopCatalog(shopId)` no `api-gateway`, e não mais `GET /store/shop-catalog/{shopId}`. O checkout pelo `create-order` legado é a US-30b.
+
 ### Diferenças vs shopping (fichas)
 
 | Aspecto | Shopping (fichas) | Store |

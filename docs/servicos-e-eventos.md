@@ -27,6 +27,8 @@ flowchart LR
     AGauth[auth gRPC :50053]
     AG -->|gRPC| AGpay
     AG -->|gRPC| AGauth
+    AGinv[inventory gRPC :50056]
+    AG -->|gRPC catálogo| AGinv
     ORgrpc -.->|mesmo processo| ORhttp
     RT -->|health poll GraphQL| ORhttp
     WC --> RT
@@ -49,7 +51,7 @@ flowchart LR
 
 | Plano | Protocolo | Uso |
 |-------|-----------|-----|
-| **Commands / queries (BFF)** | GraphQL no api-gateway → gRPC no order (`:50052`), auth (`:50053`) e payment (`:50054`) | Pedidos; login; wallet/cartão |
+| **Commands / queries (BFF)** | GraphQL no api-gateway → gRPC no order (`:50052`), auth (`:50053`), payment (`:50054`) e inventory (`:50056`, só leitura) | Pedidos; login; wallet/cartão; catálogo da loja |
 | **Health / dev no order** | GraphQL HTTP `:4002` | Health poll do `realtime`; Playground local |
 | **Eventos de domínio** | RabbitMQ topic exchange | Saga, integração entre bounded contexts, monitor em tempo real |
 

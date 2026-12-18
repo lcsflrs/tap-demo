@@ -8,7 +8,7 @@ Monorepo de um sistema event-driven de e-commerce. Cada pasta em `repos/` é um 
 
 ```
 repos/
-├── api-gateway/      # BFF GraphQL (porta 4001). Sem DB, sem broker: delega writes/reads ao order/auth/payment via gRPC.
+├── api-gateway/      # BFF GraphQL (porta 4001). Sem DB, sem broker: delega writes/reads ao order/auth/payment via gRPC e lê o catálogo do inventory.
 ├── auth/             # Identity síncrono (porta 4006, gRPC :50053). OTP email + Google. Sem RabbitMQ/outbox (ADR-007). Segredos e envio do OTP: ADR-012.
 ├── contracts/        # Contratos protobuf compartilhados (@tap/contracts). Fonte: repos/contracts/proto/.
 ├── kernel/           # Scaffolding EDA compartilhado (@tap/kernel). Outbox, envelope, VOs, adapters Prisma/RabbitMQ.
@@ -20,7 +20,7 @@ repos/
 └── webclient/        # Frontend (React + Vite).
 ```
 
-O `api-gateway` é apenas um Backend-for-Frontend: expõe GraphQL ao webclient e encaminha operações síncronas ao `order` via gRPC (`ORDER_GRPC_URL`, porta padrão `50052`), ao `auth` (`AUTH_GRPC_URL`, `:50053`) e ao `payment` (`PAYMENT_GRPC_URL`, `:50054`). A fronteira futura com `partner` usa `PARTNER_GRPC_URL` (`:50055`). Toda regra de negócio, persistência e publicação de eventos vive no serviço de domínio correspondente. O `order` mantém GraphQL em `:4002` para health poll do `realtime` e debug local. O `auth` é identity síncrono (ver [ADR-007](./docs/adr/ADR-007-auth-identity-sync.md)). Wallet/cartão no `payment` é síncrono (ver [ADR-008](./docs/adr/ADR-008-payment-wallet-sync.md)). Operation + Bar pertencem ao `partner` (ver [ADR-009](./docs/adr/ADR-009-partner-operation-bar.md)). O preço do pedido vem do catálogo do `inventory`, que o `order` lê por gRPC (`INVENTORY_GRPC_URL`, `:50056`) antes de gravar o pedido (ver [ADR-011](./docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)); é a única chamada síncrona entre serviços de domínio e só de leitura.
+O `api-gateway` é apenas um Backend-for-Frontend: expõe GraphQL ao webclient e encaminha operações síncronas ao `order` via gRPC (`ORDER_GRPC_URL`, porta padrão `50052`), ao `auth` (`AUTH_GRPC_URL`, `:50053`) e ao `payment` (`PAYMENT_GRPC_URL`, `:50054`), e lê o catálogo da loja no `inventory` (`INVENTORY_GRPC_URL`, `:50056`, só leitura, ver [ADR-015](./docs/adr/ADR-015-compra-do-webclient-pelo-eda.md)). A fronteira futura com `partner` usa `PARTNER_GRPC_URL` (`:50055`). Toda regra de negócio, persistência e publicação de eventos vive no serviço de domínio correspondente. O `order` mantém GraphQL em `:4002` para health poll do `realtime` e debug local. O `auth` é identity síncrono (ver [ADR-007](./docs/adr/ADR-007-auth-identity-sync.md)). Wallet/cartão no `payment` é síncrono (ver [ADR-008](./docs/adr/ADR-008-payment-wallet-sync.md)). Operation + Bar pertencem ao `partner` (ver [ADR-009](./docs/adr/ADR-009-partner-operation-bar.md)). O preço do pedido vem do catálogo do `inventory`, que o `order` lê por gRPC (`INVENTORY_GRPC_URL`, `:50056`) antes de gravar o pedido (ver [ADR-011](./docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)); é a única chamada síncrona entre serviços de domínio e só de leitura.
 
 ## Stack comum dos serviços backend
 
@@ -133,7 +133,7 @@ Se um serviço parece divergir do docset, o desvio é intencional ou é bug — 
 
 Receitas: evento, command e agregado dentro de um serviço existente em [`repos/order/docs/08-recipes.md`](./repos/order/docs/08-recipes.md); criar um serviço participante novo em [`docs/recipes/novo-servico-participante.md`](./docs/recipes/novo-servico-participante.md).
 
-O `api-gateway` **não** segue esse padrão: é apenas um BFF GraphQL que delega ao `order`, `auth` e `payment` via gRPC (contratos em `repos/contracts/`). Nunca adicionar domínio, Prisma, RabbitMQ ou CQRS nele.
+O `api-gateway` **não** segue esse padrão: é apenas um BFF GraphQL que delega ao `order`, `auth` e `payment` via gRPC e lê o catálogo do `inventory` (ADR-015) (contratos em `repos/contracts/`). Nunca adicionar domínio, Prisma, RabbitMQ ou CQRS nele.
 
 ## Commits
 

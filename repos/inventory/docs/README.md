@@ -12,7 +12,7 @@ Este diretório documenta **apenas o que diverge** do canônico para o `inventor
 
 ## Contexto do serviço
 
-- **Porta:** 4004 (GraphQL); gRPC de leitura do catálogo em `INVENTORY_GRPC_URL` (default `127.0.0.1:50056`)
+- **Porta:** 4004 (GraphQL); gRPC de leitura do catálogo em `INVENTORY_GRPC_URL` (default `127.0.0.1:50056`): `GetShopOffers` para o `order` no `createOrder` (ADR-011) e `ListShopCatalog` para o `api-gateway` montar o catálogo da loja (ofertas ativas com categoria, dose e recipiente; ADR-015)
 - **Schema PG:** `inventory`
 - **Producer:** `inventory-service`
 - **Consome:** `order.inventory-reservation-requested`, `order.inventory-confirmation-requested`, `order.inventory-release-requested`
