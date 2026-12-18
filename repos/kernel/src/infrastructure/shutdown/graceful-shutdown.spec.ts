@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from 'bun:test';
-import { Logger } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
 import type { INestApplicationContext } from '@nestjs/common';
 import { enableGracefulShutdown } from './graceful-shutdown';
 
@@ -67,11 +68,38 @@ describe('enableGracefulShutdown', () => {
       throw new Error('not found');
     });
 
-    enableGracefulShutdown(nest as unknown as INestApplicationContext);
+    enableGracefulShutdown(nest as unknown as INestApplicationContext, {
+      coordinator: false,
+    });
+    expect(nest.get).not.toHaveBeenCalled();
     process.emit('SIGTERM', 'SIGTERM');
 
     await new Promise((r) => setTimeout(r, 60));
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it('app Nest real sem RabbitmqModule (auth) sobe com coordinator: false', async () => {
+    const exit = jest
+      .spyOn(process, 'exit')
+      .mockImplementation((() => undefined) as never);
+    @Module({})
+    class EmptyModule {}
+    const raw = await NestFactory.createApplicationContext(EmptyModule, {
+      logger: false,
+    });
+    jest.spyOn(raw, 'enableShutdownHooks').mockImplementation(() => raw);
+    // O NestFactory.create devolve o app atrás deste proxy, que roda cada
+    // método no ExceptionsZone: um app.get que lança vira process.exit(1).
+    const app = (
+      NestFactory as unknown as {
+        createNestInstance(a: INestApplicationContext): INestApplicationContext;
+      }
+    ).createNestInstance(raw);
+
+    enableGracefulShutdown(app, { coordinator: false });
+
+    expect(exit).not.toHaveBeenCalled();
+    await raw.close();
   });
 
   it('sem sinal não arma a saída forçada', async () => {

@@ -9,10 +9,20 @@ const SIGNALS = ['SIGTERM', 'SIGINT'] as const;
  * SHUTDOWN_TIMEOUT_MS. `useProcessExit` encerra o processo ao final mesmo
  * como PID 1 num container, onde o re-envio do sinal seria ignorado.
  * Chamar no `main.ts`, antes de `listen`.
+ *
+ * `coordinator: false` para serviços sem `RabbitmqModule` (auth): no app do
+ * `NestFactory.create`, um `app.get` de provider ausente não lança, encerra o
+ * processo (ExceptionsZone), então a busca não pode ser tentada.
  */
-export function enableGracefulShutdown(app: INestApplicationContext): void {
+export function enableGracefulShutdown(
+  app: INestApplicationContext,
+  options: { coordinator?: boolean } = {},
+): void {
   const logger = new Logger('GracefulShutdown');
-  const coordinator = findCoordinator(app);
+  const coordinator =
+    options.coordinator === false
+      ? undefined
+      : app.get(ShutdownCoordinator, { strict: false });
   const timeoutMs = shutdownTimeoutMs();
   let started = false;
   const onSignal = (signal: NodeJS.Signals) => {
@@ -28,14 +38,4 @@ export function enableGracefulShutdown(app: INestApplicationContext): void {
   // Antes do Nest: o draining vale desde o primeiro onModuleDestroy.
   for (const signal of SIGNALS) process.once(signal, onSignal);
   app.enableShutdownHooks([...SIGNALS], { useProcessExit: true });
-}
-
-function findCoordinator(
-  app: INestApplicationContext,
-): ShutdownCoordinator | undefined {
-  try {
-    return app.get(ShutdownCoordinator, { strict: false });
-  } catch {
-    return undefined;
-  }
 }
