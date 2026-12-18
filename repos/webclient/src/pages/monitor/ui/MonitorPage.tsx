@@ -16,6 +16,8 @@ import type {
 } from "@/entities/service-health/model/types";
 import { orderStatusLabel, eventColorClass, eventLabel } from "@/features/monitor/lib/event-labels";
 import { useNow } from "@/shared/lib/use-now";
+import { useSignedIn } from "@/features/auth/model/use-signed-in";
+import { SignInRequired } from "@/features/auth/ui/SignInRequired";
 import "./monitor.css";
 
 function formatUptime(seconds: number | null): string {
@@ -156,6 +158,7 @@ export function MonitorPage() {
   const { createOrder, loading: mutationLoading } = useCreateOrder();
   const [randomSubmitting, setRandomSubmitting] = useState(false);
   const now = useNow();
+  const signedIn = useSignedIn();
 
   const busy = mutationLoading || randomSubmitting;
 
@@ -201,12 +204,13 @@ export function MonitorPage() {
           <button
             type="button"
             className="monitor-btn monitor-btn--primary"
-            disabled={busy}
+            disabled={!signedIn || busy}
             onClick={() => void handleRandomOrder()}
           >
             {busy ? "Enviando…" : "Inserir pedido aleatório"}
           </button>
         </div>
+        <SignInRequired className="monitor-page-subtitle" />
       </header>
 
       <section aria-labelledby="monitor-services-title">

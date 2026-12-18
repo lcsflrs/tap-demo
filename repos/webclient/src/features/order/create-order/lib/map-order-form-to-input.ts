@@ -4,7 +4,6 @@ export function mapOrderFormToCreateInput(
   form: OrderFormPayload,
 ): CreateOrderInput {
   return {
-    customerId: form.customerId,
     shopId: form.shopId,
     installments: form.installments,
     items: form.items.map((row) => ({
