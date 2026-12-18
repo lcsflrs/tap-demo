@@ -30,7 +30,7 @@ async function runScript(sql: string): Promise<void> {
 
 function migrationsSql(): string {
   const dir = join(__dirname, "../../prisma/migrations");
-  return ["20260811043500_init"]
+  return ["20260811043500_init", "20261218120000_email_otp_request_ip"]
     .map((m) => readFileSync(join(dir, m, "migration.sql"), "utf8"))
     .join("\n");
 }
@@ -59,13 +59,22 @@ describe.skipIf(!DATABASE_URL)("OTP atômico (integração, Postgres)", () => {
     return { otp: new OtpService(store, noMail), store };
   }
 
+  /** prepare dentro de uma transação real, como o handler (advisory lock). */
+  function prepareInTx(email: string, ip?: string) {
+    return prisma.$transaction(async (tx) => {
+      const store = new EmailOtpPrismaStore({ tx } as never);
+      const noMail = { sendOtp: async () => undefined };
+      return new OtpService(store, noMail).prepare(email, "Ita", ip);
+    });
+  }
+
   async function freshCode(): Promise<string> {
     await prisma.emailOtp.deleteMany({});
     const prev = process.env.AUTH_OTP_FIXED_CODE;
     process.env.AUTH_OTP_FIXED_CODE = "135790";
     try {
       const { otp } = service();
-      await otp.deliver(await otp.prepare(EMAIL, "Ita"));
+      await otp.deliver(await prepareInTx(EMAIL));
     } finally {
       if (prev === undefined) delete process.env.AUTH_OTP_FIXED_CODE;
       else process.env.AUTH_OTP_FIXED_CODE = prev;
@@ -92,5 +101,33 @@ describe.skipIf(!DATABASE_URL)("OTP atômico (integração, Postgres)", () => {
     expect(row?.attempts).toBe(5);
     const err = await otp.verify(EMAIL, code).catch((e: unknown) => e);
     expect((err as HttpException).getStatus()).toBe(429);
+  });
+
+  it("20 pedidos paralelos do mesmo e-mail: o lock deixa passar um só", async () => {
+    await prisma.emailOtp.deleteMany({});
+    const results = await Promise.allSettled(
+      Array.from({ length: 20 }, () => prepareInTx("par@example.com")),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(
+      await prisma.emailOtp.count({ where: { email: "par@example.com" } }),
+    ).toBe(1);
+  });
+
+  it("pedidos paralelos do mesmo IP não passam do teto por IP", async () => {
+    await prisma.emailOtp.deleteMany({});
+    const prev = process.env.AUTH_OTP_MAX_PER_IP_WINDOW;
+    process.env.AUTH_OTP_MAX_PER_IP_WINDOW = "3";
+    try {
+      const results = await Promise.allSettled(
+        Array.from({ length: 10 }, (_, i) =>
+          prepareInTx(`ip${i}@example.com`, "198.51.100.20"),
+        ),
+      );
+      expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+    } finally {
+      if (prev === undefined) delete process.env.AUTH_OTP_MAX_PER_IP_WINDOW;
+      else process.env.AUTH_OTP_MAX_PER_IP_WINDOW = prev;
+    }
   });
 });

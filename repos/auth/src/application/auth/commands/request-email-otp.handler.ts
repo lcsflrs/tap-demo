@@ -6,6 +6,8 @@ export class RequestEmailOtpCommand implements ICommand {
   constructor(
     public readonly email: string,
     public readonly fullName: string,
+    /** IP repassado pelo gateway (limite por IP); vazio = só por e-mail. */
+    public readonly clientIp: string | null = null,
   ) {}
 }
 
@@ -27,6 +29,10 @@ export class RequestEmailOtpHandler implements ICommandHandler<
 
   @Transactional()
   private prepare(command: RequestEmailOtpCommand): Promise<PreparedOtp> {
-    return this.otpService.prepare(command.email, command.fullName);
+    return this.otpService.prepare(
+      command.email,
+      command.fullName,
+      command.clientIp,
+    );
   }
 }

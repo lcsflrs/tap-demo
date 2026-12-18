@@ -27,7 +27,11 @@ export class AuthGrpcController {
     request: RequestEmailOtpRequest,
   ): Promise<RequestEmailOtpResponse> {
     const result = await this.commandBus.execute(
-      new RequestEmailOtpCommand(request.email, request.fullName),
+      new RequestEmailOtpCommand(
+        request.email,
+        request.fullName,
+        request.clientIp || null,
+      ),
     );
     return mapRequestEmailOtpToProto(result);
   }

@@ -8,17 +8,49 @@ import {
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { resolveFixedOtpCode, resolveSecret } from "../config/runtime-env";
-import { EmailOtpStore } from "../ports/email-otp-store";
+import { EmailOtpStore, OtpRequestKey } from "../ports/email-otp-store";
 import { EmailSender } from "../ports/email-sender";
+import { normalizeClientIp } from "./client-ip";
 
 const DEFAULT_TTL_SECONDS = 600;
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_RESEND_COOLDOWN_SECONDS = 30;
 export const EXAMPLE_OTP_PEPPER = "dev-otp-pepper-change-me";
+const DAY_MS = 86_400_000;
+
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (Number.isInteger(value) && value > 0) return value;
+  new Logger("OtpLimits").warn(`${name}="${raw}" inválido; usando ${fallback}`);
+  return fallback;
+}
+
+/**
+ * Limites do pedido de código (ADR-012), em dois degraus: janela curta e
+ * dia. A janela diária cabe na retenção de EmailOtp (US-27, ≥ 1 dia).
+ */
+export function otpRequestLimits() {
+  return {
+    windowMs: positiveInt("AUTH_OTP_WINDOW_SECONDS", 900) * 1000,
+    perEmailWindow: positiveInt("AUTH_OTP_MAX_PER_EMAIL_WINDOW", 5),
+    perEmailDay: positiveInt("AUTH_OTP_MAX_PER_EMAIL_DAY", 20),
+    perIpWindow: positiveInt("AUTH_OTP_MAX_PER_IP_WINDOW", 30),
+    perIpDay: positiveInt("AUTH_OTP_MAX_PER_IP_DAY", 200),
+  };
+}
+
+const FULL_NAME_MAX = 80;
+// Controles C0/C1 (inclui quebras de linha) e formatação bidi.
+const UNSAFE_NAME_CHARS =
+  // eslint-disable-next-line no-control-regex
+  /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
 
 /** Código gravado e ainda não entregue (o handler envia depois do commit). */
 export type PreparedOtp = {
   otpId: string;
+  createdAt: Date;
   email: string;
   fullName: string;
   code: string;
@@ -38,6 +70,7 @@ export class OtpService {
     EXAMPLE_OTP_PEPPER,
   );
   private readonly fixedCode = resolveFixedOtpCode();
+  private readonly limits = otpRequestLimits();
 
   private readonly logger = new Logger(OtpService.name);
 
@@ -65,13 +98,30 @@ export class OtpService {
    * Grava um código novo (chamado dentro da transação do handler). Os
    * códigos anteriores continuam válidos até a entrega deste (ADR-012).
    */
-  async prepare(email: string, fullName: string): Promise<PreparedOtp> {
+  async prepare(
+    email: string,
+    fullName: string,
+    clientIp?: string | null,
+  ): Promise<PreparedOtp> {
     const normalizedEmail = email.toLowerCase().trim();
     this.assertEmail(normalizedEmail);
     const name = fullName.trim();
     if (!name) {
       throw new BadRequestException("fullName is required");
     }
+    // Vai para o banco e para o perfil: sem controle/bidi e com teto, para
+    // não carregar texto de phishing (o e-mail não ecoa o nome, ADR-012).
+    if (name.length > FULL_NAME_MAX || UNSAFE_NAME_CHARS.test(name)) {
+      throw new BadRequestException("fullName is invalid");
+    }
+
+    const ip = normalizeClientIp(clientIp);
+    const ipHash = ip ? this.hashIp(ip) : null;
+    const keys: OtpRequestKey[] = [{ email: normalizedEmail }];
+    if (ipHash) keys.push({ ipHash });
+    // Serializa pedidos do mesmo e-mail/IP: cooldown, limites e insert viram
+    // uma seção crítica (sem isso, N pedidos paralelos passariam juntos).
+    await this.store.lockRequests(keys);
 
     const latest = await this.store.latestActive(normalizedEmail);
 
@@ -85,6 +135,8 @@ export class OtpService {
       }
     }
 
+    await this.assertWithinLimits(normalizedEmail, ipHash);
+
     const code = issueOtpCode(this.fixedCode);
     const expiresAt = new Date(Date.now() + this.ttlSeconds * 1000);
 
@@ -93,10 +145,12 @@ export class OtpService {
       fullName: name,
       codeHash: this.hash(code),
       expiresAt,
+      requestIpHash: ipHash,
     });
 
     return {
       otpId: created.id,
+      createdAt: created.createdAt,
       email: normalizedEmail,
       fullName: name,
       code,
@@ -105,9 +159,10 @@ export class OtpService {
   }
 
   /**
-   * Envia o código já gravado (fora de transação). Falha: apaga o código para
-   * não travar o cooldown e responde 503; nunca sucesso silencioso (AC3).
-   * Sucesso: só então invalida os códigos anteriores do e-mail.
+   * Envia o código já gravado (fora de transação). Falha: consome o código
+   * (não trava o cooldown, mas conta nos limites) e responde 503; nunca
+   * sucesso silencioso (AC3). Sucesso: só então invalida os códigos
+   * anteriores do e-mail, sem tocar nos gravados depois deste.
    */
   async deliver(prepared: PreparedOtp): Promise<{ expiresInSeconds: number }> {
     try {
@@ -118,9 +173,11 @@ export class OtpService {
         expiresInSeconds: prepared.expiresInSeconds,
       });
     } catch (err) {
-      await this.store.delete(prepared.otpId).catch((cleanupErr: unknown) => {
+      // Consome (não apaga): o código não vale, não trava o cooldown, mas o
+      // pedido segue contando nos limites por e-mail e IP (ADR-012).
+      await this.store.consume(prepared.otpId).catch((cleanupErr: unknown) => {
         this.logger.error(
-          `não apagou o OTP ${prepared.otpId} após falha de envio: ${String(cleanupErr)}`,
+          `não consumiu o OTP ${prepared.otpId} após falha de envio: ${String(cleanupErr)}`,
         );
       });
       this.logger.warn(
@@ -130,7 +187,11 @@ export class OtpService {
         "Could not send the code, try again shortly",
       );
     }
-    await this.store.invalidateOthers(prepared.email, prepared.otpId);
+    await this.store.invalidateOthers(
+      prepared.email,
+      prepared.otpId,
+      prepared.createdAt,
+    );
     return { expiresInSeconds: prepared.expiresInSeconds };
   }
 
@@ -170,6 +231,37 @@ export class OtpService {
     }
 
     return { email: normalizedEmail, fullName: otp.fullName };
+  }
+
+  private async assertWithinLimits(
+    email: string,
+    ipHash: string | null,
+  ): Promise<void> {
+    const now = Date.now();
+    const windowStart = new Date(now - this.limits.windowMs);
+    const dayStart = new Date(now - DAY_MS);
+    const checks: [OtpRequestKey, Date, number][] = [
+      [{ email }, windowStart, this.limits.perEmailWindow],
+      [{ email }, dayStart, this.limits.perEmailDay],
+    ];
+    if (ipHash) {
+      checks.push(
+        [{ ipHash }, windowStart, this.limits.perIpWindow],
+        [{ ipHash }, dayStart, this.limits.perIpDay],
+      );
+    }
+    for (const [key, since, max] of checks) {
+      if ((await this.store.countRequestsSince(key, since)) >= max) {
+        throw new HttpException(
+          "Too many code requests, try again later",
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+    }
+  }
+
+  private hashIp(ip: string): string {
+    return createHash("sha256").update(`${this.pepper}:ip:${ip}`).digest("hex");
   }
 
   private tooManyAttempts(): HttpException {

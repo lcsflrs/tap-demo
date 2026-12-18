@@ -33,7 +33,10 @@ model EmailOtp {
   attempts   Int       @default(0)
   consumedAt DateTime?
   createdAt  DateTime  @default(now())
+  /// sha256 do IP normalizado de quem pediu (limite por IP, ADR-012); nunca o IP cru.
+  requestIpHash String?
 
   @@index([email, createdAt])
   @@index([email, expiresAt])
+  @@index([requestIpHash, createdAt])
 }
