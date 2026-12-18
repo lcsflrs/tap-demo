@@ -69,7 +69,7 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 | **order** | 4002 (+ gRPC 50052) | `orders` | **Orquestrador da saga.** Cria pedidos, emite comandos `order.*-requested` e reage a fatos dos participantes. Expõe gRPC para o BFF e GraphQL para health/dev | DDD + CQRS + Outbox |
 | **payment** | 4003 (+ gRPC 50054) | `payment` | Saga: consome `order.payment-requested`, emite `payment.approved` / `payment.failed`. Wallet síncrono (cartão/preferência) via gRPC (ADR-008) | DDD + CQRS + Outbox + gRPC sync |
 | **auth** | 4006 (+ gRPC 50053) | `auth` | Identity síncrono (OTP email + Google). Sem RabbitMQ/outbox (ADR-007) | CQRS + gRPC sync |
-| **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, simula reserva/confirmação/liberação de estoque (~85% sucesso na reserva) | DDD + CQRS + Outbox |
+| **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, reserva, confirma e libera contra o saldo real por (loja, produto) e aceita ajuste de estoque (ADR-014); falha sorteada só com `INVENTORY_SIMULATE_FAILURE_RATE` | DDD + CQRS + Outbox |
 | **realtime** | 4005 | — | Fan-out read-only. Consome **todos** os eventos (`#`) e expõe via GraphQL Subscription `domainEvents`, com JWT no handshake: o cliente vê só os próprios eventos (payload por allowlist) e a stream completa exige `scope: ALL` com `REALTIME_MONITOR_ENABLED` (ADR-013). Também faz health poll dos demais serviços | PubSub + WS |
 | **partner** | 4007 (gRPC 50055 reservada) | `partner` | Partner, Operation, Bar e roster, fora da saga de Order (ADR-009). **Scaffold + domínio + persistência, sem transporte:** o GraphQL só expõe `health`, o `EntrypointModule` está vazio e o gRPC não está ligado. Os handlers (`provisionPartner`, `provisionPartnerSeller`, `createEstablishment`, `createBar`) existem e são testados, mas só são chamados internamente | DDD + CQRS + Outbox |
 
@@ -178,9 +178,10 @@ O `payment` autoriza pela porta `PaymentGateway` (hoje o `FakePaymentGateway`, c
 | Routing key | Tipo | Quando |
 |-------------|------|--------|
 | `inventory.reserved` | Fato | Reserva bem-sucedida |
-| `inventory.failed` | Fato | Reserva falhou (simulado ~15%) |
+| `inventory.failed` | Fato | Reserva falhou: falta de saldo (`code: OUT_OF_STOCK`, com `productId`, `requested` e `available`) ou sorteio da flag de demo (`code: SIMULATED`), ADR-014 |
 | `inventory.confirmed` | Fato | Estoque confirmado após pagamento |
 | `inventory.released` | Fato | Estoque liberado (compensação) |
+| `inventory.stock-adjusted` | Fato | Entrada ou ajuste de estoque pela mutation `adjustStock` (ADR-014) |
 
 ### Eventos declarados pelo `partner` (ainda não publicados)
 
@@ -366,6 +367,7 @@ order.inventory-released-saga.consumer
 | `order.completed` | order | realtime |
 | `order.failed` | order | realtime |
 | `order.saga-timed-out` | order | realtime |
+| `inventory.stock-adjusted` | inventory | realtime |
 | `operation.*`, `bar.*` (declarados) | partner | nenhum — ainda não publicados |
 
 Cada consumidor de domínio usa uma **fila durável** com binding na routing key
@@ -461,7 +463,7 @@ causou, formando uma cadeia causal rastreável.
 | Serviço | Regra | Probabilidade |
 |---------|-------|---------------|
 | payment | Aprovação do pagamento | ~80% `payment.approved`, ~20% `payment.failed` |
-| inventory (reserva) | Sucesso na reserva | ~85% `inventory.reserved`, ~15% `inventory.failed` |
+| inventory (reserva) | Saldo real por (loja, produto) desde a US-29 (ADR-014); falha sorteada só com `INVENTORY_SIMULATE_FAILURE_RATE` | 0% de falha sem causa de estoque (padrão) |
 | inventory (confirmação/liberação) | Sempre determinístico após comando válido | 100% sucesso |
 
 Parcelas do pedido: entre 1 e 3 (`Order.create` valida).

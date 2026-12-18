@@ -19,6 +19,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-011](./ADR-011-catalogo-no-inventory-leitura-sincrona.md) | Preço do pedido vem do catálogo do `inventory`, lido por gRPC antes da transação | Aceito |
 | [ADR-012](./ADR-012-segredos-otp-e-google-no-auth.md) | Segredos obrigatórios, OTP por e-mail (SMTP) e Google com audience no `auth` | Aceito |
 | [ADR-013](./ADR-013-autenticacao-e-escopo-no-realtime.md) | JWT no handshake, escopo por dono e monitor por flag no `realtime` | Aceito |
+| [ADR-014](./ADR-014-estoque-real-no-inventory.md) | Estoque por `(shopId, productId)` com reserva tudo ou nada, lock ordenado e ajuste por mutation com token | Aceito |
 
 ## Como registrar uma nova decisão
 
