@@ -2,6 +2,9 @@
   "name": "@tap/contracts",
   "version": "0.0.1",
   "private": true,
+  "config": {
+    "protocVersion": "37.0"
+  },
   "main": "dist/order/v1/index.js",
   "types": "dist/order/v1/index.d.ts",
   "files": ["dist", "proto"],
