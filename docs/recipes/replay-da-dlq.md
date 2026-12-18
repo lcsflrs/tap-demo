@@ -65,8 +65,8 @@ A janela para agir é `SAGA_TIMEOUT_MS` (default 10 min) desde o início do pass
 
 A mensagem cai nas filas ligadas àquela routing key (incluindo a de origem). O
 handler deduplica por `eventId`: se o efeito já tinha sido commitado antes da
-falha, o `ProcessedInboundEvent` faz no-op; se a tx tinha abortado, o efeito
-roda de novo.
+falha, o `ProcessedInboundEvent` faz no-op; se a transação do handler fez
+rollback, a marca de dedupe saiu junto e o efeito roda de novo.
 
 ### Opção B — `rabbitmqadmin` / script
 

@@ -101,6 +101,22 @@ Diferenças em relação a um handler de consumer:
 
 Regras por passo e riscos aceitos: [`docs/servicos-e-eventos.md`](../../../docs/servicos-e-eventos.md#timeout-da-saga-watchdog).
 
+## Passo 9d — Transição ignorada (só no `order`)
+
+As transições do agregado `Order` toleram eventos tardios e fora de ordem: em vez de lançar, devolvem um `SagaTransition`. `{ applied: true }` segue o fluxo normal (`update` + `publishFrom`). `{ applied: false, reason }` faz o handler retornar **sem gravar** (sem `update`, sem incrementar `version`, sem publicar); só o dedupe por `eventId` commita, e a mensagem é confirmada.
+
+O `SagaTransitionMonitor` registra cada transição ignorada com `orderId`, `sagaStep`, `status`, `eventType`, `correlationId` e `eventId`, e conta por `eventType:reason` (em memória, exposição na US-17; at-least-once: uma transação que faz rollback depois do log conta de novo na reentrega):
+
+| `reason` | Quando | Nível |
+|---|---|---|
+| `TERMINAL` | pedido `COMPLETED`/`DONE`: tardio esperado | `log` |
+| `TERMINAL_FAILED` | pedido `FAILED` | `log`; `warn` para `payment.approved` (cobrança sobre pedido falho, ver [replay da DLQ](../../../docs/recipes/replay-da-dlq.md)) |
+| `UNEXPECTED_STEP` | pedido em andamento noutro passo | `warn`; `log` para `payment.failed` em `AWAITING_RELEASE` (o watchdog já compensou) |
+
+A decisão de ignorar vem de uma leitura sem lock de versão. É segura por causalidade: um evento de participante só existe depois do commit do comando que o pediu, então o passo lido já é o que o gerou ou um posterior.
+
+Exceção: `onInventoryReserved` sobre pedido falho por timeout de inventory é **aplicado**, porque emite a liberação da reserva tardia. Essa checagem vem antes da de pedido terminal.
+
 ## Invariantes ponta a ponta
 
 | # | Invariante | Onde é garantido |

@@ -327,7 +327,7 @@ O nome do arquivo segue `<verbo>-<entidade>-on-<fato-consumido>.handler.ts` quan
 
 No `order`, os handlers de saga extraem esse bloco para o helper local `src/application/saga/inbound-dedupe.ts`, que devolve um `SagaStepResult` com `publishedCount: 0`. O formato do retorno é uma convenção **por serviço** — o que o kernel exige é só que não haja efeito colateral nem publicação na reentrega.
 
-**Decida explicitamente o que fazer quando o agregado não existe ou recusa a transição.** Um `throw` genérico sobe até o consumer e o kernel entra na cadeia de retry; esgotadas as tentativas, a mensagem vai para a DLQ. Use `PoisonMessageError` só para mensagens estruturalmente inválidas (nunca vão mudar com retry). Para um caso legítimo e esperado (cancelar um pedido que ainda não reservou nada), prefira um no-op logado a uma exceção.
+**Decida explicitamente o que fazer quando o agregado não existe ou recusa a transição.** Um `throw` genérico sobe até o consumer e o kernel entra na cadeia de retry; esgotadas as tentativas, a mensagem vai para a DLQ. Use `PoisonMessageError` só para mensagens estruturalmente inválidas (nunca vão mudar com retry). Para um caso legítimo e esperado (cancelar um pedido que ainda não reservou nada), prefira um no-op logado a uma exceção. No `order`, o agregado devolve um `SagaTransition` e o handler entrega os ignorados ao `SagaTransitionMonitor`, sem gravar (ver 06, Passo 9d).
 
 10. **Registrar no módulo do serviço consumidor**: o consumer e o handler entram em `providers` (ver `repos/inventory/src/application/inventory/inventory.module.ts`, que também liga `ProcessedInboundEventRepository` ao adapter do kernel via `useExisting`).
 
