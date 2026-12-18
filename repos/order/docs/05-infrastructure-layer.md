@@ -215,7 +215,10 @@ Replay manual a partir da DLQ: [`docs/recipes/replay-da-dlq.md`](../../../docs/r
 - `OrderGrpcController` expõe `tap.order.v1.OrderService` na porta `ORDER_GRPC_URL` (padrão `:50052`).
 - Mesmo padrão dos resolvers GraphQL: delega a `CommandBus` / `QueryBus`.
 - Contrato em `repos/contracts/proto/order/v1/order.proto`.
-- `GrpcExceptionFilter` traduz `BadRequestException` / `NotFoundException` para status gRPC.
+- `GrpcExceptionFilter` traduz `BadRequestException` / `NotFoundException` para status gRPC, e `ServiceUnavailableException` para `UNAVAILABLE` (catálogo fora, US-22).
+- **Cliente do catálogo (ADR-011).** `InventoryCatalogClient` (`infrastructure/clients/`) implementa a porta `ProductCatalog`. Usa `ClientsModule` com o token `INVENTORY_GRPC`, `tap.inventory.v1` e `INVENTORY_GRPC_URL` (default `127.0.0.1:50056`), com timeout `INVENTORY_GRPC_TIMEOUT_MS` (default 2000).
+  - Qualquer erro do `inventory` vira `ServiceUnavailableException('product catalog unavailable')`, sem repassar a mensagem crua.
+  - É a única chamada síncrona do `order` a outro serviço de domínio, e só de leitura.
 - **Dono (US-21).** `GetOrderById` e `GetEventTimeline` recebem `customer_id`, que o gateway tira do JWT. O controller monta sempre o escopo `{ kind: 'customer', customerId }` e nega quando o id não é inteiro > 0. Pedido de outro cliente responde o mesmo `NOT_FOUND` (`Order <id> not found`) de um id inexistente. A timeline só devolve entradas quando todos os `orderId` delas são do cliente; caso contrário, `[]`. `CreateOrder` recusa `customer_id` ≤ 0.
 - O GraphQL de debug (`:4002`) usa o escopo `{ kind: 'any' }`, sem checagem de dono: fica protegido só pelo bind de rede.
 - **Bind de rede.** `HOST` (listen do GraphQL) e `ORDER_GRPC_URL` têm default `127.0.0.1`: só processos da máquina (o gateway) alcançam o `order`, porque nenhum dos dois autentica o chamador. Expor na rede exige pedir `0.0.0.0` explicitamente, e o boot avisa (`warn`) quando o bind não é loopback. Um `.env` local antigo com `ORDER_GRPC_URL=0.0.0.0:50052` continua abrindo a porta: troque por `127.0.0.1`. Clientes (`ORDER_GRPC_URL` do gateway, `ORDER_GRAPHQL_URL` do realtime) de preferência apontam para `127.0.0.1`; `localhost` funciona com grpc-js e o `fetch` do Node, que tentam todos os endereços, mas pode resolver primeiro para `::1`.

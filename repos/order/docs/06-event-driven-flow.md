@@ -19,16 +19,27 @@ mutation {
 
 `OrderResolver.createOrder` cria `new CreateOrderCommand(input)` e chama `commandBus.execute(...)`. Nenhuma lógica aqui — só ponte.
 
+## Passo 0b — Preço vem do catálogo (US-22)
+
+Antes da transação, `CreateOrderHandler` normaliza os itens e valida a cardinalidade:
+- de 1 a `ORDER_MAX_ITEMS` itens;
+- `productId` não vazio e sem duplicados;
+- `quantity` inteira entre 1 e `ORDER_MAX_ITEM_QUANTITY`.
+
+Com chave de idempotência, procura o replay pelo hash `v2:`. O hash não leva preço nem nome, e as linhas entram ordenadas por produto. Só no caminho de criação consulta `ProductCatalog.offersFor(shopId, productIds)`, que é o gRPC do `inventory`.
+
+Produto não ofertado pela loja, inativo, preço ≤ 0 ou total acima de int32 resultam em `BadRequestException`, sem gravar nem publicar. Uma falha do catálogo resulta em `ServiceUnavailableException` (503). O preço e o nome lidos ficam no `OrderItem` e nos payloads de `order.created` e `order.payment-requested`.
+
 ## Passo 1 — Handler abre transação
 
-`CreateOrderHandler.execute` é anotado `@Transactional()`. O `ClsPluginTransactional` + `TransactionalAdapterPrisma` registram uma tx Prisma no CLS (scope da requisição). Todo `TransactionHost.tx` dentro deste escopo compartilha a mesma conexão e transação.
+`execute` valida, resolve replay e consulta o catálogo sem transação (Passo 0b); a transação abre no método privado `create`, anotado `@Transactional()`, chamado só depois do gRPC. Não anote `execute`: o gRPC passaria a segurar uma conexão Prisma. O `ClsPluginTransactional` + `TransactionalAdapterPrisma` registram uma tx Prisma no CLS (scope da requisição). Todo `TransactionHost.tx` dentro deste escopo compartilha a mesma conexão e transação.
 
 ## Passo 2 — Factory monta o agregado
 
-`buildOrderFromCreateInput(input)`:
+`buildOrderFromCreateInput(input, lines)`, com `lines` já precificadas pelo catálogo:
 
 1. Valida o input (lança `BadRequestException`).
-2. Converte primitivos em VOs (`Id`, `Cents`).
+2. Converte primitivos em VOs (`Id`, `Cents`), com nome e preço vindos das linhas, nunca do input.
 3. Chama `Order.create(...)`.
 
 ## Passo 3 — Agregado valida invariantes e emite evento

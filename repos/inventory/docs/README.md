@@ -8,11 +8,11 @@ Este diretório documenta **apenas o que diverge** do canônico para o `inventor
 
 | Arquivo | O que contém |
 |---------|--------------|
-| [`05-infrastructure-layer.md`](./05-infrastructure-layer.md) | Diferenças na camada de infraestrutura do inventory em relação ao `order` (ex.: queries de leitura). |
+| [`05-infrastructure-layer.md`](./05-infrastructure-layer.md) | Diferenças na camada de infraestrutura do inventory em relação ao `order` (ex.: queries de leitura e o catálogo). |
 
 ## Contexto do serviço
 
-- **Porta:** 4004 (GraphQL)
+- **Porta:** 4004 (GraphQL); gRPC de leitura do catálogo em `INVENTORY_GRPC_URL` (default `127.0.0.1:50056`)
 - **Schema PG:** `inventory`
 - **Producer:** `inventory-service`
 - **Consome:** `order.inventory-reservation-requested`, `order.inventory-confirmation-requested`, `order.inventory-release-requested`

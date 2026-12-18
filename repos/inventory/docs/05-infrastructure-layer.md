@@ -12,7 +12,11 @@ Os adapters `PrismaDomainEventStore`, `PrismaOutbox`, `PrismaProcessedInboundEve
 
 ## Entrypoints
 
-- **Sem gRPC.** O `inventory` não é chamado sincronamente por ninguém: sua única interface externa é a fila. O GraphQL em `:4004` existe para a query `health` (que o `realtime` faz poll) e para `eventTimeline`, usada em debug.
+- **gRPC de leitura do catálogo (ADR-011).** `CatalogGrpcController` expõe `tap.inventory.v1.CatalogService/GetShopOffers` em `INVENTORY_GRPC_URL` (default `127.0.0.1:50056`), com `GrpcExceptionFilter` local. O único cliente é o `order`, no `createOrder`.
+  - A query devolve só as ofertas encontradas para `(shopId, productIds)`, com nome, preço e `active`. A validação (inexistente, inativo, tetos) é do `order`.
+  - É só leitura: nada de comando síncrono, porque a saga continua pela fila.
+- **Catálogo.** As tabelas `CatalogProduct` (master global, R-050) e `ShopOffer` (`shopId`, `productId`, `priceInCents > 0`, `active`) não têm event store nem outbox, porque ainda não há comando que as altere. O conteúdo de demonstração vem de `prisma/seed/demo-catalog.sql`, aplicado por `bun run db:seed`.
+- O GraphQL em `:4004` existe para a query `health` (que o `realtime` faz poll) e para `eventTimeline`, usada em debug.
 - `eventTimeline` vem do kernel: o `EntrypointModule` registra `OutboxEventTimelineResolver` e `OutboxEventTimeline`, que lê `messageOutbox` por `correlationId` pelo `KERNEL_PRISMA_CLIENT`. É read-path puro, fora de transação — permitido pela regra de camada.
 
 ## Consumers
