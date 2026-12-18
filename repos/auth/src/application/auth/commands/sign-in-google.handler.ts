@@ -3,6 +3,7 @@ import { CommandHandler, ICommand, ICommandHandler } from "@nestjs/cqrs";
 import { UserRepository } from "src/domain/repositories/user.repository";
 import { AuthJwtService } from "../services/auth-jwt.service";
 import { GoogleTokenService } from "../services/google-token.service";
+import type { GoogleProfile } from "../services/google-token.service";
 import { buildSignInResult, SignInResult } from "../sign-in-result";
 
 export class SignInGoogleCommand implements ICommand {
@@ -20,11 +21,17 @@ export class SignInGoogleHandler implements ICommandHandler<
     private readonly jwt: AuthJwtService,
   ) {}
 
-  @Transactional()
+  // As chamadas ao Google (até 2 × 4 s) ficam fora da tx (ADR-012, exceção
+  // de forma do doc 04): só o upsert e o JWT rodam no método transacional.
   async execute(command: SignInGoogleCommand): Promise<SignInResult> {
     const profile = await this.google.profileFromAccessToken(
       command.accessToken,
     );
+    return this.signIn(profile);
+  }
+
+  @Transactional()
+  private async signIn(profile: GoogleProfile): Promise<SignInResult> {
     const user = await this.users.upsertByEmail({
       email: profile.email,
       name: profile.name,

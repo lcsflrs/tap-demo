@@ -1,4 +1,4 @@
-import { Args, Mutation, Resolver } from '@nestjs/graphql';
+import { Args, Context, Mutation, Resolver } from '@nestjs/graphql';
 import {
   RequestEmailOtpInput,
   RequestEmailOtpPayload,
@@ -17,8 +17,14 @@ export class AuthResolver {
   })
   requestEmailOtp(
     @Args('input') input: RequestEmailOtpInput,
+    @Context('req') req?: { ip?: string },
   ): Promise<RequestEmailOtpPayload> {
-    return this.authClient.requestEmailOtp(input.email, input.fullName);
+    // req.ip respeita o TRUST_PROXY; o auth limita pedidos por IP (ADR-012).
+    return this.authClient.requestEmailOtp(
+      input.email,
+      input.fullName,
+      req?.ip ?? '',
+    );
   }
 
   @Mutation(() => SignInPayload, {

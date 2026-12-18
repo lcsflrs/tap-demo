@@ -7,6 +7,7 @@ import {
   HttpException,
   HttpStatus,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { RpcException } from "@nestjs/microservices";
 import { Observable, throwError } from "rxjs";
@@ -46,6 +47,14 @@ export class GrpcExceptionFilter implements ExceptionFilter {
     ) {
       return throwError(() => ({
         code: status.RESOURCE_EXHAUSTED,
+        message: exception.message,
+      }));
+    }
+
+    if (exception instanceof ServiceUnavailableException) {
+      // Dependência fora (SMTP, Google): o chamador pode tentar de novo.
+      return throwError(() => ({
+        code: status.UNAVAILABLE,
         message: exception.message,
       }));
     }

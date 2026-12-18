@@ -54,6 +54,11 @@ export function authUserStatusToNumber(object: AuthUserStatus): number {
 export interface RequestEmailOtpRequest {
   email: string;
   fullName: string;
+  /**
+   * IP de quem pediu, informado pelo gateway (limite por IP, ADR-012). Vazio
+   * = só o limite por e-mail. O gRPC do auth é rede interna.
+   */
+  clientIp: string;
 }
 
 export interface RequestEmailOtpResponse {
@@ -67,7 +72,10 @@ export interface VerifyEmailOtpRequest {
 }
 
 export interface SignInGoogleRequest {
-  /** Access token do Google Identity Services; o auth valida via userinfo. */
+  /**
+   * Access token do Google Identity Services; o auth exige aud = GOOGLE_CLIENT_ID
+   * e e-mail verificado (tokeninfo + userinfo, ADR-012).
+   */
   accessToken: string;
 }
 
@@ -89,7 +97,7 @@ export interface SignInResponse {
 export const TAP_AUTH_V1_PACKAGE_NAME = "tap.auth.v1";
 
 function createBaseRequestEmailOtpRequest(): RequestEmailOtpRequest {
-  return { email: "", fullName: "" };
+  return { email: "", fullName: "", clientIp: "" };
 }
 
 export const RequestEmailOtpRequest: MessageFns<RequestEmailOtpRequest> = {
@@ -99,6 +107,9 @@ export const RequestEmailOtpRequest: MessageFns<RequestEmailOtpRequest> = {
     }
     if (message.fullName !== "") {
       writer.uint32(18).string(message.fullName);
+    }
+    if (message.clientIp !== "") {
+      writer.uint32(26).string(message.clientIp);
     }
     return writer;
   },
@@ -124,6 +135,14 @@ export const RequestEmailOtpRequest: MessageFns<RequestEmailOtpRequest> = {
           }
 
           message.fullName = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.clientIp = reader.string();
           continue;
         }
       }

@@ -23,9 +23,18 @@ export class VerifyEmailOtpHandler implements ICommandHandler<
     private readonly jwt: AuthJwtService,
   ) {}
 
-  @Transactional()
+  // Sem @Transactional no execute (ADR-012, exceção de forma do doc 04): a
+  // tentativa de OTP precisa persistir mesmo quando o verify responde 400.
   async execute(command: VerifyEmailOtpCommand): Promise<SignInResult> {
     const verified = await this.otpService.verify(command.email, command.code);
+    return this.signIn(verified);
+  }
+
+  @Transactional()
+  private async signIn(verified: {
+    email: string;
+    fullName: string;
+  }): Promise<SignInResult> {
     const user = await this.users.upsertByEmail({
       email: verified.email,
       name: verified.fullName,

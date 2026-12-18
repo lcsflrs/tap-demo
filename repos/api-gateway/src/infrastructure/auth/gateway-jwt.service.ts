@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { resolveJwtSecret } from './jwt-secret';
 
 function base64Url(input: Buffer | string): string {
   const buf = typeof input === 'string' ? Buffer.from(input) : input;
@@ -18,9 +19,8 @@ export type GatewayJwtPayload = {
 
 @Injectable()
 export class GatewayJwtService {
-  private get secret(): string {
-    return process.env.AUTH_JWT_SECRET ?? 'dev-auth-jwt-secret-change-me';
-  }
+  // Lido no construtor: sem segredo válido o gateway não sobe (ADR-012).
+  private readonly secret = resolveJwtSecret();
 
   verify(token: string): GatewayJwtPayload {
     const parts = token.split('.');
@@ -28,6 +28,20 @@ export class GatewayJwtService {
       throw new UnauthorizedException('Invalid token');
     }
     const [header, payload, signature] = parts;
+    // Só HS256: `none` ou outro alg não passa nem antes da assinatura.
+    let alg: unknown;
+    try {
+      alg = (
+        JSON.parse(Buffer.from(header, 'base64url').toString('utf8')) as {
+          alg?: unknown;
+        }
+      ).alg;
+    } catch {
+      throw new UnauthorizedException('Invalid token');
+    }
+    if (alg !== 'HS256') {
+      throw new UnauthorizedException('Invalid token');
+    }
     const data = `${header}.${payload}`;
     const expected = base64Url(
       createHmac('sha256', this.secret).update(data).digest(),

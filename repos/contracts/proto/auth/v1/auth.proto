@@ -11,6 +11,9 @@ enum AuthUserStatus {
 message RequestEmailOtpRequest {
   string email = 1;
   string full_name = 2;
+  // IP de quem pediu, informado pelo gateway (limite por IP, ADR-012). Vazio
+  // = só o limite por e-mail. O gRPC do auth é rede interna.
+  string client_ip = 3;
 }
 
 message RequestEmailOtpResponse {
@@ -24,7 +27,8 @@ message VerifyEmailOtpRequest {
 }
 
 message SignInGoogleRequest {
-  // Access token do Google Identity Services; o auth valida via userinfo.
+  // Access token do Google Identity Services; o auth exige aud = GOOGLE_CLIENT_ID
+  // e e-mail verificado (tokeninfo + userinfo, ADR-012).
   string access_token = 1;
 }
 

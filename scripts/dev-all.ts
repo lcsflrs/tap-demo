@@ -50,6 +50,9 @@ function prefixLines(name: string, stream: ReadableStream<Uint8Array>, isErr: bo
 
 function spawnProc(proc: DevProc): void {
   const env: Record<string, string> = { ...process.env };
+  // Auth e gateway só aceitam valores de dev com NODE_ENV development/test
+  // (ADR-012); o dev local não costuma definir NODE_ENV.
+  env.NODE_ENV ??= "development";
   if (debugMode && proc.inspectPort !== undefined) {
     env.NODE_OPTIONS = `--inspect=0.0.0.0:${proc.inspectPort}`;
   }

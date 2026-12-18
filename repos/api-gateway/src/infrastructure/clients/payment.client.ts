@@ -13,10 +13,10 @@ import {
   OnModuleInit,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ClientGrpc } from '@nestjs/microservices';
+import type { ClientGrpc } from '@nestjs/microservices';
 import { DefaultPaymentMethod as ProtoMethod } from '@tap/contracts/payment/v1';
 import type { PaymentServiceClient } from '@tap/contracts/payment/v1';
-import { firstValueFrom, timeout } from 'rxjs';
+import { firstValueFrom, timeout, TimeoutError } from 'rxjs';
 import {
   AddCreditCardInput,
   AuthenticateCardInput,
@@ -205,6 +205,11 @@ export class PaymentClient implements OnModuleInit {
   }
 
   private translate(err: unknown, op: string): Error {
+    // Prazo do `timeout()` do rxjs: o upstream não respondeu a tempo.
+    if (err instanceof TimeoutError) {
+      this.logger.warn(`payment.${op} → timeout`);
+      return new GatewayTimeoutException('payment service timed out');
+    }
     if (err instanceof InternalServerErrorException) return err;
     const grpcError = this.asGrpcError(err);
     if (grpcError) {
@@ -263,8 +268,10 @@ export class PaymentClient implements OnModuleInit {
     if (typeof candidate.code !== 'number') {
       return null;
     }
+    // `details` é o texto do servidor; `message` do grpc-js vem prefixado
+    // com o código ("3 INVALID_ARGUMENT: ...") e não deve chegar ao usuário.
     const message =
-      candidate.message ?? candidate.details ?? 'Unknown gRPC error';
+      candidate.details || candidate.message || 'Unknown gRPC error';
     return { code: candidate.code, message };
   }
 }

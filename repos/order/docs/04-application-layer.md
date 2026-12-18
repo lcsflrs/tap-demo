@@ -47,7 +47,7 @@ export class CreateXHandler implements ICommandHandler<CreateXCommand, CreateXRe
 
 ### Regras duras do handler
 
-1. **Sempre `@Transactional()`.** Event store + outbox + repositório precisam da mesma tx. Única exceção de forma (não de regra): handler que faz leitura síncrona externa antes de gravar (o catálogo no `CreateOrderHandler`, [ADR-011](../../../docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)) anota o método privado que grava, chamado depois da leitura, para o gRPC não segurar conexão Prisma. Toda escrita continua dentro de uma única tx.
+1. **Sempre `@Transactional()`.** Event store + outbox + repositório precisam da mesma tx. Exceção de forma (não de regra): quando o handler faz I/O externo, o `@Transactional()` vai no método privado que grava, e o I/O fica fora da tx para não segurar conexão Prisma. Isso vale para leitura antes de gravar (o catálogo no `CreateOrderHandler`, [ADR-011](../../../docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)) e para efeito depois do commit (o e-mail do OTP no `auth`, [ADR-012](../../../docs/adr/ADR-012-segredos-otp-e-google-no-auth.md)). Vale também para o statement atômico que precisa persistir mesmo quando a resposta é recusa (a tentativa de OTP): um rollback desfaria a contagem. Toda escrita de negócio continua dentro de uma única tx.
 2. **Dependências via construtor** — nunca usar `@Inject(TOKEN)` com string. Injete a classe `abstract` (`OrderRepository`, `DomainEventPublisher`).
 3. **`PRODUCER = '<serviço>-service'`** como constante no topo do arquivo (`'order-service'`, `'payment-service'`, `'inventory-service'`). É o identificador do serviço no envelope.
 4. **Não publicar eventos manualmente.** Sempre `domainEventPublisher.publishFrom(aggregate, { producer })`.

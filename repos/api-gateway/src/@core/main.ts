@@ -1,13 +1,17 @@
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import 'dotenv/config';
 import { AppModule } from './app.module';
+import { resolveTrustProxy } from './trust-proxy';
 
 function isLocalDevOrigin(origin: string): boolean {
   return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // De onde vem req.ip (limite por IP do OTP); obrigatório fora de dev.
+  app.set('trust proxy', resolveTrustProxy());
   // Sem consumo nem outbox: basta fechar HTTP e os clientes gRPC no sinal,
   // com a mesma saída forçada dos serviços do kernel (SHUTDOWN_TIMEOUT_MS).
   // Mesma validação de shutdownTimeoutMs() do kernel (o gateway não o importa).
