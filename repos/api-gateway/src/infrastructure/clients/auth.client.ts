@@ -15,7 +15,7 @@ import {
 import type { ClientGrpc } from '@nestjs/microservices';
 import type { AuthServiceClient } from '@tap/contracts/auth/v1';
 import { AuthUserStatus as ProtoStatus } from '@tap/contracts/auth/v1';
-import { firstValueFrom, timeout } from 'rxjs';
+import { firstValueFrom, timeout, TimeoutError } from 'rxjs';
 import {
   AuthUserStatusGql,
   RequestEmailOtpPayload,
@@ -114,6 +114,11 @@ export class AuthClient implements OnModuleInit {
   }
 
   private translate(err: unknown, op: string): Error {
+    // Prazo do `timeout()` do rxjs: o upstream não respondeu a tempo.
+    if (err instanceof TimeoutError) {
+      this.logger.warn(`auth.${op} → timeout`);
+      return new GatewayTimeoutException('auth service timed out');
+    }
     const grpcError = this.asGrpcError(err);
     if (grpcError) {
       const { code, message } = grpcError;
@@ -162,8 +167,10 @@ export class AuthClient implements OnModuleInit {
     if (typeof candidate.code !== 'number') {
       return null;
     }
+    // `details` é o texto do servidor; `message` do grpc-js vem prefixado
+    // com o código ("3 INVALID_ARGUMENT: ...") e não deve chegar ao usuário.
     const message =
-      candidate.message ?? candidate.details ?? 'Unknown gRPC error';
+      candidate.details || candidate.message || 'Unknown gRPC error';
     return { code: candidate.code, message };
   }
 }
