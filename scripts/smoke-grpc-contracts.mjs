@@ -1,6 +1,7 @@
 /**
  * Smoke test for @tap/contracts gRPC wiring (US-08).
- * Requires order (:50052) and api-gateway (:4001) running.
+ * Requires order (:50052), inventory (gRPC :50056) and api-gateway (:4001)
+ * running, and the demo catalog seeded (`bun run db:seed`, US-22).
  * O gateway exige JWT (US-21): o script assina tokens de teste com
  * AUTH_JWT_SECRET (mesmo fallback de dev do auth) para os clientes A e B.
  */
@@ -91,18 +92,8 @@ function grpcCreateOrder(client) {
         customerId: 1,
         shopId: 1,
         installments: 1,
-        items: [
-          {
-            quantity: 1,
-            productPriceInCents: 1000,
-            shopProduct: {
-              id: 'prod-smoke-1',
-              name: 'Smoke Product',
-              shopId: 1,
-              priceInCents: 1000,
-            },
-          },
-        ],
+        // Só produto e quantidade: o preço vem do catálogo (US-22).
+        items: [{ productId: 'demo-agua-500', quantity: 1 }],
       },
       (err, response) => {
         if (err) reject(err);
@@ -146,19 +137,26 @@ async function main() {
   if (!grpcResponse.totalInCents || !grpcResponse.correlationId) {
     throw new Error('camelCase fields missing on gRPC response');
   }
+  if (grpcResponse.totalInCents !== 400) {
+    throw new Error(
+      `gRPC total ${grpcResponse.totalInCents} != preço do catálogo (400)`,
+    );
+  }
 
   const input = {
     shopId: 1,
     installments: 1,
+    // Preço adulterado (1 centavo) é ignorado: o catálogo diz 550 (US-22).
     items: [
       {
-        quantity: 1,
-        productPriceInCents: 1500,
+        productId: 'demo-brahma-350',
+        quantity: 2,
+        productPriceInCents: 1,
         shopProduct: {
-          id: 'prod-smoke-2',
-          name: 'Smoke Product BFF',
+          id: 'demo-brahma-350',
+          name: 'Adulterado',
           shopId: 1,
-          priceInCents: 1500,
+          priceInCents: 1,
         },
       },
     ],
@@ -166,6 +164,25 @@ async function main() {
 
   const created = await graphqlRequest(CREATE_ORDER_MUTATION, { input });
   console.log('==> GraphQL createOrder OK:', created.createOrder);
+  if (created.createOrder.totalInCents !== 1100) {
+    throw new Error(
+      `total ${created.createOrder.totalInCents} != 2 × 550 do catálogo`,
+    );
+  }
+
+  // US-22: produto de outra loja ou inativo é recusado com 4xx.
+  for (const productId of ['demo-loja-2', 'demo-inativo']) {
+    const refused = await graphqlRaw(
+      CREATE_ORDER_MUTATION,
+      { input: { shopId: 1, installments: 1, items: [{ productId, quantity: 1 }] } },
+      CUSTOMER_A,
+    );
+    const err = refused.errors?.[0];
+    if (!err || err.extensions?.code !== 'BAD_REQUEST') {
+      throw new Error(`${productId} deveria ser BAD_REQUEST: ${JSON.stringify(err)}`);
+    }
+  }
+  console.log('==> US-22: preço do catálogo e recusas (outra loja, inativo) OK');
 
   const order = await graphqlRequest(ORDER_BY_ID_QUERY, {
     id: created.createOrder.id,
