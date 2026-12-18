@@ -2,8 +2,10 @@ import { TransactionHost } from '@nestjs-cls/transactional';
 import { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
 import { Injectable } from '@nestjs/common';
 import { Id } from '@tap/kernel/domain';
+import { InventoryReservationStatus } from 'src/domain/model/inventory-reservation-status.enum';
 import { InventoryReservation } from 'src/domain/model/inventory-reservation.aggregate';
 import { InventoryReservationRepository } from 'src/domain/repositories/inventory-reservation.repository';
+import type { InventoryReservationStatus as PrismaInventoryReservationStatus } from '../../../generated/prisma/enums';
 import { InventoryReservationMapper } from './inventory-reservation.mapper';
 
 @Injectable()
@@ -21,11 +23,18 @@ export class InventoryReservationPrismaRepository extends InventoryReservationRe
     return { createdAt: created.createdAt };
   }
 
-  async update(reservation: InventoryReservation): Promise<void> {
-    await this.txHost.tx.inventoryReservation.update({
-      where: { id: reservation.id.toJSON() },
+  async transition(
+    reservation: InventoryReservation,
+    from: InventoryReservationStatus,
+  ): Promise<boolean> {
+    const { count } = await this.txHost.tx.inventoryReservation.updateMany({
+      where: {
+        id: reservation.id.toJSON(),
+        status: from as PrismaInventoryReservationStatus,
+      },
       data: InventoryReservationMapper.toUpdatePersistence(reservation),
     });
+    return count === 1;
   }
 
   async findByOrderId(orderId: Id): Promise<InventoryReservation | null> {

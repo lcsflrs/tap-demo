@@ -31,6 +31,6 @@ Não existe pasta `saga/`: a orquestração vive no `order`. Os três consumers 
 
 O dedupe por `inboundEventId` é feito inline em cada handler (o `order` extrai o mesmo bloco para o helper `saga/inbound-dedupe.ts`).
 
-## Simulação de falha
+## Estoque e simulação de falha
 
-`ReserveInventoryHandler` decide reserva/falha por sorteio (`Math.random() >= 0.15`), para exercitar o caminho de compensação da saga sem um catálogo de estoque real. É a única regra "de negócio" não determinística do monorepo e deve sair quando houver estoque de verdade.
+`ReserveInventoryHandler` reserva contra o saldo real de cada `(shopId, productId)`, tudo ou nada (US-29, [ADR-014](../../../docs/adr/ADR-014-estoque-real-no-inventory.md)); detalhes no [README do docset](./README.md#estoque-adr-014). A falha por sorteio só existe com `INVENTORY_SIMULATE_FAILURE_RATE` (0 a 1, padrão 0), para demo do caminho de compensação; ela falha com `code: SIMULATED` antes de tocar no saldo. Para provocar falta de estoque sem a flag, peça mais de 3 unidades de `demo-estoque-baixo`.

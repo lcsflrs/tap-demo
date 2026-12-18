@@ -552,9 +552,9 @@ function tryParseEnvelope(raw: unknown): unknown {
 }
 
 /** O nome do schema entra no SQL cru: só identificador simples. */
-function assertSchemaName(schema: string): string {
+export function assertSchemaName(schema: string): string {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schema)) {
-    throw new Error(`Invalid Postgres schema name for outbox: ${schema}`);
+    throw new Error(`Invalid Postgres schema name: ${schema}`);
   }
   return schema;
 }

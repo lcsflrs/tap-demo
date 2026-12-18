@@ -16,6 +16,7 @@ export class InventoryReservationMapper {
     return {
       id: json.id,
       orderId: json.orderId,
+      shopId: json.shopId,
       status: json.status as PrismaInventoryReservationStatus,
       failureReason: json.failureReason,
       items: {
@@ -30,7 +31,7 @@ export class InventoryReservationMapper {
 
   static toUpdatePersistence(
     reservation: InventoryReservation,
-  ): Prisma.InventoryReservationUpdateInput {
+  ): Prisma.InventoryReservationUpdateManyMutationInput {
     const json = reservation.toJSON();
     return {
       status: json.status as PrismaInventoryReservationStatus,
@@ -52,6 +53,7 @@ export class InventoryReservationMapper {
       })),
       status: row.status as InventoryReservationStatus,
       failureReason: row.failureReason,
+      shopId: row.shopId,
     });
   }
 }

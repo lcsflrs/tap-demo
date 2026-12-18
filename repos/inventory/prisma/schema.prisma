@@ -31,6 +31,22 @@ model ShopOffer {
   updatedAt    DateTime       @updatedAt
 
   product      CatalogProduct @relation(fields: [productId], references: [id])
+  stock        StockItem?
+
+  @@id([shopId, productId])
+}
+
+/// Saldo por (loja, produto) (US-29, ADR-014). CHECKs na migration:
+/// reserved >= 0 e onHand >= reserved. `version` é o controle otimista.
+model StockItem {
+  shopId    Int
+  productId String
+  onHand    Int       @default(0)
+  reserved  Int       @default(0)
+  version   Int       @default(0)
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  offer     ShopOffer @relation(fields: [shopId, productId], references: [shopId, productId])
 
   @@id([shopId, productId])
 }
@@ -38,13 +54,14 @@ model ShopOffer {
 model InventoryReservation {
   id            String                     @id @default(uuid())
   orderId       String                     @unique
+  /// Nulo nas reservas anteriores à US-29: não movem saldo.
+  shopId        Int?
   status        InventoryReservationStatus @default(RESERVED)
   failureReason String?
   createdAt     DateTime                   @default(now())
   updatedAt     DateTime                   @updatedAt
 
   items        InventoryReservationItem[]
-  domainEvents InventoryDomainEvent[]
 }
 
 model InventoryReservationItem {
@@ -78,7 +95,7 @@ model InventoryDomainEvent {
   payload          Json
   occurredAt       DateTime @default(now())
 
-  reservation    InventoryReservation @relation(fields: [aggregateId], references: [id], onDelete: Cascade)
+  /// Sem FK para o agregado: o stream guarda InventoryReservation e StockItem (ADR-014).
   outboxMessages MessageOutbox[]
 
   @@unique([aggregateId, aggregateVersion])

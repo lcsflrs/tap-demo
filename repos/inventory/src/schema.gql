@@ -2,6 +2,21 @@
 # THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
 # ------------------------------------------------------
 
+input AdjustStockInput {
+  """Entrada (> 0) ou saída (< 0) de estoque"""
+  delta: Int!
+
+  """
+  Chave do cliente: repetir a mesma chave não aplica o ajuste de novo (janela de RETENTION_PROCESSED_INBOUND_DAYS, 14 dias por padrão)
+  """
+  idempotencyKey: String!
+  productId: String!
+
+  """Motivo do ajuste (1..200 caracteres)"""
+  reason: String!
+  shopId: Int!
+}
+
 """
 A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
 """
@@ -66,6 +81,11 @@ type HealthDependency {
   status: String!
 }
 
+type Mutation {
+  """Ajusta o estoque; exige o header x-inventory-admin-token"""
+  adjustStock(input: AdjustStockInput!): StockLevel!
+}
+
 type Query {
   """
   Lista eventos do fluxo em ordem cronológica a partir do outbox (correlationId)
@@ -74,4 +94,14 @@ type Query {
 
   """Health check do serviço"""
   health: Health!
+}
+
+type StockLevel {
+  """false quando a chave já tinha sido usada"""
+  applied: Boolean!
+  available: Int!
+  onHand: Int!
+  productId: String!
+  reserved: Int!
+  shopId: Int!
 }

@@ -150,7 +150,7 @@ bun run db:migrate        # applies every service's migrations
 bun run dev:all           # starts all services with hot reload
 ```
 
-Open the web client at http://localhost:5173 and place an order. The payment and inventory services simulate realistic failure rates (about 20% of payments and 15% of reservations fail), so repeated orders exercise both the happy path and the compensation path.
+Open the web client at http://localhost:5173 and place an order. The payment service simulates a failure rate (about 20% of payments fail), so repeated orders exercise both the happy path and the compensation path. Inventory reservations use real stock (ADR-014): the seed gives each demo product 1000 units and `demo-estoque-baixo` only 3, so ordering more than that shows an out-of-stock failure. `INVENTORY_SIMULATE_FAILURE_RATE` (0 to 1) adds random reservation failures for demos.
 
 ### Local ports
 
