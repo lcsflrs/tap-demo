@@ -16,7 +16,12 @@ import type {
 } from "@/entities/service-health/model/types";
 import { orderStatusLabel, eventColorClass, eventLabel } from "@/features/monitor/lib/event-labels";
 import { useNow } from "@/shared/lib/use-now";
+import { useAuthStore } from "@/features/auth/model/auth.store";
 import { useSignedIn } from "@/features/auth/model/use-signed-in";
+import {
+  isRealtimeAuthError,
+  realtimeErrorMessage,
+} from "@/shared/api/apollo/realtime-errors";
 import { SignInRequired } from "@/features/auth/ui/SignInRequired";
 import "./monitor.css";
 
@@ -151,7 +156,31 @@ function EventRow({ evt, now }: EventRowProps) {
   );
 }
 
+/**
+ * O realtime exige login (ADR-013). As assinaturas vivem em `MonitorLive`,
+ * remontado a cada token: depois de um novo login (inclusive após a sessão
+ * vencer e o realtime fechar a conexão) ele assina de novo.
+ */
 export function MonitorPage() {
+  const token = useAuthStore((s) => s.session?.token ?? null);
+  if (!token) {
+    return (
+      <div className="monitor-page">
+        <header className="monitor-page-header">
+          <h1>Monitoramento</h1>
+          <p className="monitor-page-subtitle">
+            Entre para ver o monitoramento: o <code>realtime</code> só aceita
+            conexões autenticadas.
+          </p>
+          <SignInRequired className="monitor-page-subtitle" />
+        </header>
+      </div>
+    );
+  }
+  return <MonitorLive key={token} />;
+}
+
+function MonitorLive() {
   const { services, loadingInitial, snapshotError, streamError } =
     useServicesHealth();
   const { events, error: eventsError } = useDomainEvents();
@@ -159,6 +188,8 @@ export function MonitorPage() {
   const [randomSubmitting, setRandomSubmitting] = useState(false);
   const now = useNow();
   const signedIn = useSignedIn();
+  const clearSession = useAuthStore((s) => s.clearSession);
+  const openSignIn = useAuthStore((s) => s.openSignIn);
 
   const busy = mutationLoading || randomSubmitting;
 
@@ -211,6 +242,21 @@ export function MonitorPage() {
           </button>
         </div>
         <SignInRequired className="monitor-page-subtitle" />
+        {[snapshotError, streamError, eventsError].some(isRealtimeAuthError) && (
+          <p className="monitor-error" role="alert">
+            O realtime recusou a sessão.{" "}
+            <button
+              type="button"
+              className="monitor-btn"
+              onClick={() => {
+                clearSession();
+                openSignIn();
+              }}
+            >
+              Entrar de novo
+            </button>
+          </p>
+        )}
       </header>
 
       <section aria-labelledby="monitor-services-title">
@@ -219,12 +265,12 @@ export function MonitorPage() {
         </h2>
         {snapshotError && (
           <p className="monitor-error" role="alert">
-            Falha ao carregar snapshot: {snapshotError.message}
+            Falha ao carregar snapshot: {realtimeErrorMessage(snapshotError)}
           </p>
         )}
         {streamError && (
           <p className="monitor-error" role="alert">
-            Subscription de health offline: {streamError.message}
+            Subscription de health offline: {realtimeErrorMessage(streamError)}
           </p>
         )}
         {loadingInitial ? (
@@ -246,7 +292,7 @@ export function MonitorPage() {
         </h2>
         {eventsError && (
           <p className="monitor-error" role="alert">
-            Subscription de eventos offline: {eventsError.message}
+            Subscription de eventos offline: {realtimeErrorMessage(eventsError)}
           </p>
         )}
         {events.length === 0 ? (

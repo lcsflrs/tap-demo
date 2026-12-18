@@ -37,7 +37,7 @@ export const SERVICE_HEALTH_CHANGED_SUBSCRIPTION = gql`
 
 export const DOMAIN_EVENTS_SUBSCRIPTION = gql`
   subscription DomainEvents {
-    domainEvents {
+    domainEvents(scope: ALL) {
       eventId
       routingKey
       eventType

@@ -33,6 +33,14 @@ type DomainEvent {
   routingKey: String!
 }
 
+"""
+MINE: só eventos dos pedidos do usuário, payload redigido. ALL: stream completa (monitor, exige REALTIME_MONITOR_ENABLED).
+"""
+enum DomainEventScope {
+  ALL
+  MINE
+}
+
 type Health {
   checkedAt: DateTime!
   dependencies: [HealthDependency!]!
@@ -108,9 +116,9 @@ type ServiceHealth {
 
 type Subscription {
   """
-  Stream em tempo real de eventos de domínio publicados por qualquer serviço
+  Stream em tempo real de eventos de domínio: os do usuário (MINE) ou todos (ALL, monitor)
   """
-  domainEvents(correlationId: String, eventTypes: [String!], producers: [String!]): DomainEvent!
+  domainEvents(correlationId: String, eventTypes: [String!], producers: [String!], scope: DomainEventScope! = MINE): DomainEvent!
 
   """
   Stream de atualizações de health (emite a cada poll de qualquer serviço)

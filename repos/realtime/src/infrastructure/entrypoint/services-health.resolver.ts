@@ -1,6 +1,8 @@
-import { Query, Resolver, Subscription } from '@nestjs/graphql';
+import { Context, Query, Resolver, Subscription } from '@nestjs/graphql';
 import { ServiceHealthModel } from '../../application/services-health/dto/service-health.model';
 import { ServicesHealthService } from '../../application/services-health/services-health.service';
+import { UnauthenticatedException } from '../ws/realtime-errors';
+import type { RealtimeGqlContext } from '../ws/ws-connection.hooks';
 
 type ServicesHealthPayload = { servicesHealth: ServiceHealthModel };
 
@@ -12,7 +14,9 @@ export class ServicesHealthResolver {
     description:
       'Snapshot do health de todos os serviços observados pelo realtime',
   })
-  servicesHealth(): ServiceHealthModel[] {
+  // Exige usuário também por HTTP (ADR-013); só `health` é público.
+  servicesHealth(@Context() ctx: RealtimeGqlContext): ServiceHealthModel[] {
+    if (!ctx?.user) throw new UnauthenticatedException();
     return this.state.snapshot();
   }
 
@@ -21,7 +25,8 @@ export class ServicesHealthResolver {
       'Stream de atualizações de health (emite a cada poll de qualquer serviço)',
     resolve: (payload: ServicesHealthPayload) => payload.servicesHealth,
   })
-  serviceHealthChanged() {
+  serviceHealthChanged(@Context() ctx: RealtimeGqlContext) {
+    if (!ctx?.user) throw new UnauthenticatedException();
     return this.state.asyncIterator();
   }
 }

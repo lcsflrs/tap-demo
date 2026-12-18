@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PubSub } from 'graphql-subscriptions';
-import { DomainEventModel } from './dto/domain-event.model';
+import type { DomainEventStreamItem } from './stream-item';
 
 export const DOMAIN_EVENT_TRIGGER = 'domain.event';
 
@@ -18,16 +18,17 @@ export class EventStreamService {
   private readonly logger = new Logger(EventStreamService.name);
   private readonly pubsub = new PubSub();
 
-  publish(event: DomainEventModel): void {
-    void this.pubsub.publish(DOMAIN_EVENT_TRIGGER, { domainEvents: event });
+  publish(item: DomainEventStreamItem): void {
+    const event = item.domainEvents;
+    void this.pubsub.publish(DOMAIN_EVENT_TRIGGER, item);
     this.logger.debug(
       `published [${event.routingKey}] eventId=${event.eventId} corr=${event.correlationId}`,
     );
   }
 
-  asyncIterator(): AsyncIterableIterator<{ domainEvents: DomainEventModel }> {
-    return this.pubsub.asyncIterableIterator<{
-      domainEvents: DomainEventModel;
-    }>(DOMAIN_EVENT_TRIGGER);
+  asyncIterator(): AsyncIterableIterator<DomainEventStreamItem> {
+    return this.pubsub.asyncIterableIterator<DomainEventStreamItem>(
+      DOMAIN_EVENT_TRIGGER,
+    );
   }
 }
