@@ -26,6 +26,17 @@ export {
 export type { DomainEventDelegateName } from './prisma/prisma.tokens';
 export { PrismaProcessedInboundEventRepository } from './processed-inbound/prisma-processed-inbound-event.repository';
 export { RabbitmqModule } from './rabbitmq/rabbitmq.module';
+export { RetentionModule } from './retention/retention.module';
+export { RetentionService } from './retention/retention.service';
+export {
+  outboxPublishedRetention,
+  processedInboundRetention,
+  retentionDays,
+} from './retention/retention-target';
+export type {
+  RetentionTarget,
+  RetentionTargetFactory,
+} from './retention/retention-target';
 export {
   ShutdownCoordinator,
   type ShutdownDrainer,

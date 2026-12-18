@@ -14,6 +14,9 @@ manual e intencional.
   `x-tap-*` da mensagem.
 - Serviços de domínio no ar (`order`, `payment`, `inventory`) com a topologia
   de retry já declarada.
+- Mensagem mais nova que `RETENTION_PROCESSED_INBOUND_DAYS` (14 dias por
+  padrão). Depois disso o dedupe por `eventId` já foi purgado ([ADR-010](../adr/ADR-010-retencao-de-tabelas-de-infraestrutura.md)),
+  e uma reentrega de algo já processado roda de novo: confira o efeito antes.
 
 ## Headers úteis na mensagem da DLQ
 

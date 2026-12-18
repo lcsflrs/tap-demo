@@ -11,7 +11,8 @@ function isLocalDevOrigin(origin: string): boolean {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  enableGracefulShutdown(app);
+  // Sem RabbitmqModule, não há ShutdownCoordinator para marcar o draining.
+  enableGracefulShutdown(app, { coordinator: false });
 
   const grpcUrl = process.env.AUTH_GRPC_URL ?? "0.0.0.0:50053";
   app.connectMicroservice<MicroserviceOptions>({

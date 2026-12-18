@@ -11,6 +11,9 @@ import {
   PrismaOutbox,
   PrismaProcessedInboundEventRepository,
   RabbitmqModule,
+  RetentionModule,
+  outboxPublishedRetention,
+  processedInboundRetention,
 } from '@tap/kernel/infrastructure';
 import { CardTokenizationGateway } from 'src/domain/repositories/card-tokenization.gateway';
 import { PaymentRepository } from 'src/domain/repositories/payment.repository';
@@ -27,7 +30,15 @@ import { WalletPrismaRepository } from './repositories/wallet-prisma.repository'
 import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
 
 @Module({
-  imports: [PaymentPrismaModule, RabbitmqModule, OutboxModule],
+  imports: [
+    PaymentPrismaModule,
+    RabbitmqModule,
+    OutboxModule,
+    RetentionModule.forRoot([
+      outboxPublishedRetention,
+      processedInboundRetention,
+    ]),
+  ],
   providers: [
     { provide: DOMAIN_EVENT_DELEGATE, useValue: 'paymentDomainEvent' },
     PaymentPrismaRepository,

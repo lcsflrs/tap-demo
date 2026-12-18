@@ -15,6 +15,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-007](./ADR-007-auth-identity-sync.md) | `auth` é identity síncrono (gRPC), não participante da saga | Aceito |
 | [ADR-008](./ADR-008-payment-wallet-sync.md) | `payment` expõe wallet síncrono (gRPC) além da saga | Aceito |
 | [ADR-009](./ADR-009-partner-operation-bar.md) | `partner` será o serviço híbrido de Operation, Bar e roster | Aceito — condicionado a P-01–P-05 |
+| [ADR-010](./ADR-010-retencao-de-tabelas-de-infraestrutura.md) | Retenção em lotes de outbox, dedupe e OTP; event store sem purga | Aceito |
 
 ## Como registrar uma nova decisão
 
