@@ -29,6 +29,35 @@ export interface GetShopOffersResponse {
   offers: ShopOffer[];
 }
 
+export interface ListShopCatalogRequest {
+  shopId: number;
+}
+
+/** Categoria do catálogo, já na ordem de exibição. */
+export interface CatalogCategory {
+  id: string;
+  title: string;
+}
+
+/**
+ * Produto com oferta ativa na loja. Campos de texto vazios = sem valor
+ * (category_id vazio = produto sem categoria).
+ */
+export interface CatalogItem {
+  productId: string;
+  name: string;
+  categoryId: string;
+  dosage: string;
+  containerType: string;
+  priceInCents: number;
+}
+
+/** Só as categorias usadas pelos itens, em ordem; itens por categoria e nome. */
+export interface ListShopCatalogResponse {
+  categories: CatalogCategory[];
+  items: CatalogItem[];
+}
+
 export const TAP_INVENTORY_V1_PACKAGE_NAME = "tap.inventory.v1";
 
 function createBaseGetShopOffersRequest(): GetShopOffersRequest {
@@ -186,29 +215,268 @@ export const GetShopOffersResponse: MessageFns<GetShopOffersResponse> = {
   },
 };
 
+function createBaseListShopCatalogRequest(): ListShopCatalogRequest {
+  return { shopId: 0 };
+}
+
+export const ListShopCatalogRequest: MessageFns<ListShopCatalogRequest> = {
+  encode(message: ListShopCatalogRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.shopId !== 0) {
+      writer.uint32(8).int32(message.shopId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListShopCatalogRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListShopCatalogRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.shopId = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseCatalogCategory(): CatalogCategory {
+  return { id: "", title: "" };
+}
+
+export const CatalogCategory: MessageFns<CatalogCategory> = {
+  encode(message: CatalogCategory, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.id !== "") {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.title !== "") {
+      writer.uint32(18).string(message.title);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CatalogCategory {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseCatalogCategory();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.title = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseCatalogItem(): CatalogItem {
+  return { productId: "", name: "", categoryId: "", dosage: "", containerType: "", priceInCents: 0 };
+}
+
+export const CatalogItem: MessageFns<CatalogItem> = {
+  encode(message: CatalogItem, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.productId !== "") {
+      writer.uint32(10).string(message.productId);
+    }
+    if (message.name !== "") {
+      writer.uint32(18).string(message.name);
+    }
+    if (message.categoryId !== "") {
+      writer.uint32(26).string(message.categoryId);
+    }
+    if (message.dosage !== "") {
+      writer.uint32(34).string(message.dosage);
+    }
+    if (message.containerType !== "") {
+      writer.uint32(42).string(message.containerType);
+    }
+    if (message.priceInCents !== 0) {
+      writer.uint32(48).int32(message.priceInCents);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CatalogItem {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseCatalogItem();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.productId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.categoryId = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.dosage = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.containerType = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.priceInCents = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseListShopCatalogResponse(): ListShopCatalogResponse {
+  return { categories: [], items: [] };
+}
+
+export const ListShopCatalogResponse: MessageFns<ListShopCatalogResponse> = {
+  encode(message: ListShopCatalogResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.categories) {
+      CatalogCategory.encode(v!, writer.uint32(10).fork()).join();
+    }
+    for (const v of message.items) {
+      CatalogItem.encode(v!, writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListShopCatalogResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseListShopCatalogResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.categories.push(CatalogCategory.decode(reader, reader.uint32()));
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.items.push(CatalogItem.decode(reader, reader.uint32()));
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
 /**
- * Catálogo do inventory (ADR-011): leitura síncrona usada pelo order no
- * createOrder. Só consulta; a saga continua por eventos.
+ * Catálogo do inventory (ADR-011): leitura síncrona. Só consulta; a saga
+ * continua por eventos.
  */
 
 export interface CatalogServiceClient {
+  /** Usada pelo order no createOrder (ADR-011). */
+
   getShopOffers(request: GetShopOffersRequest): Observable<GetShopOffersResponse>;
+
+  /** Usada pelo api-gateway para montar o catálogo da loja (ADR-015). */
+
+  listShopCatalog(request: ListShopCatalogRequest): Observable<ListShopCatalogResponse>;
 }
 
 /**
- * Catálogo do inventory (ADR-011): leitura síncrona usada pelo order no
- * createOrder. Só consulta; a saga continua por eventos.
+ * Catálogo do inventory (ADR-011): leitura síncrona. Só consulta; a saga
+ * continua por eventos.
  */
 
 export interface CatalogServiceController {
+  /** Usada pelo order no createOrder (ADR-011). */
+
   getShopOffers(
     request: GetShopOffersRequest,
   ): Promise<GetShopOffersResponse> | Observable<GetShopOffersResponse> | GetShopOffersResponse;
+
+  /** Usada pelo api-gateway para montar o catálogo da loja (ADR-015). */
+
+  listShopCatalog(
+    request: ListShopCatalogRequest,
+  ): Promise<ListShopCatalogResponse> | Observable<ListShopCatalogResponse> | ListShopCatalogResponse;
 }
 
 export function CatalogServiceControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["getShopOffers"];
+    const grpcMethods: string[] = ["getShopOffers", "listShopCatalog"];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("CatalogService", method)(constructor.prototype[method], method, descriptor);
@@ -224,11 +492,12 @@ export function CatalogServiceControllerMethods() {
 export const CATALOG_SERVICE_NAME = "CatalogService";
 
 /**
- * Catálogo do inventory (ADR-011): leitura síncrona usada pelo order no
- * createOrder. Só consulta; a saga continua por eventos.
+ * Catálogo do inventory (ADR-011): leitura síncrona. Só consulta; a saga
+ * continua por eventos.
  */
 export type CatalogServiceService = typeof CatalogServiceService;
 export const CatalogServiceService = {
+  /** Usada pelo order no createOrder (ADR-011). */
   getShopOffers: {
     path: "/tap.inventory.v1.CatalogService/GetShopOffers" as const,
     requestStream: false as const,
@@ -239,10 +508,25 @@ export const CatalogServiceService = {
       Buffer.from(GetShopOffersResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GetShopOffersResponse => GetShopOffersResponse.decode(value),
   },
+  /** Usada pelo api-gateway para montar o catálogo da loja (ADR-015). */
+  listShopCatalog: {
+    path: "/tap.inventory.v1.CatalogService/ListShopCatalog" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ListShopCatalogRequest): Buffer =>
+      Buffer.from(ListShopCatalogRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListShopCatalogRequest => ListShopCatalogRequest.decode(value),
+    responseSerialize: (value: ListShopCatalogResponse): Buffer =>
+      Buffer.from(ListShopCatalogResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListShopCatalogResponse => ListShopCatalogResponse.decode(value),
+  },
 } as const;
 
 export interface CatalogServiceServer extends UntypedServiceImplementation {
+  /** Usada pelo order no createOrder (ADR-011). */
   getShopOffers: handleUnaryCall<GetShopOffersRequest, GetShopOffersResponse>;
+  /** Usada pelo api-gateway para montar o catálogo da loja (ADR-015). */
+  listShopCatalog: handleUnaryCall<ListShopCatalogRequest, ListShopCatalogResponse>;
 }
 
 export interface MessageFns<T> {
