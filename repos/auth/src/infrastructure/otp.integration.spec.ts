@@ -55,7 +55,8 @@ afterAll(async () => {
 describe.skipIf(!DATABASE_URL)("OTP atômico (integração, Postgres)", () => {
   function service() {
     const store = new EmailOtpPrismaStore({ tx: prisma } as never);
-    return { otp: new OtpService(store), store };
+    const noMail = { sendOtp: async () => undefined };
+    return { otp: new OtpService(store, noMail), store };
   }
 
   async function freshCode(): Promise<string> {
@@ -63,7 +64,8 @@ describe.skipIf(!DATABASE_URL)("OTP atômico (integração, Postgres)", () => {
     const prev = process.env.AUTH_OTP_FIXED_CODE;
     process.env.AUTH_OTP_FIXED_CODE = "135790";
     try {
-      await service().otp.request(EMAIL, "Ita");
+      const { otp } = service();
+      await otp.deliver(await otp.prepare(EMAIL, "Ita"));
     } finally {
       if (prev === undefined) delete process.env.AUTH_OTP_FIXED_CODE;
       else process.env.AUTH_OTP_FIXED_CODE = prev;

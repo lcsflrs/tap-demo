@@ -4,14 +4,26 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { resolveFixedOtpCode, resolveSecret } from "../config/runtime-env";
 import { EmailOtpStore } from "../ports/email-otp-store";
+import { EmailSender } from "../ports/email-sender";
 
 const DEFAULT_TTL_SECONDS = 600;
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_RESEND_COOLDOWN_SECONDS = 30;
 export const EXAMPLE_OTP_PEPPER = "dev-otp-pepper-change-me";
+
+/** Código gravado e ainda não entregue (o handler envia depois do commit). */
+export type PreparedOtp = {
+  otpId: string;
+  email: string;
+  fullName: string;
+  code: string;
+  expiresInSeconds: number;
+};
 
 /** Código do pedido: o fixo (só dev/test, ADR-012) ou aleatório de 6 dígitos. */
 export function issueOtpCode(fixedCode: string | null): string {
@@ -27,7 +39,12 @@ export class OtpService {
   );
   private readonly fixedCode = resolveFixedOtpCode();
 
-  constructor(private readonly store: EmailOtpStore) {}
+  private readonly logger = new Logger(OtpService.name);
+
+  constructor(
+    private readonly store: EmailOtpStore,
+    private readonly emailSender: EmailSender,
+  ) {}
 
   get ttlSeconds(): number {
     return Number(process.env.AUTH_OTP_TTL_SECONDS ?? DEFAULT_TTL_SECONDS);
@@ -44,10 +61,11 @@ export class OtpService {
     );
   }
 
-  async request(
-    email: string,
-    fullName: string,
-  ): Promise<{ expiresInSeconds: number }> {
+  /**
+   * Grava um código novo (chamado dentro da transação do handler). Os
+   * códigos anteriores continuam válidos até a entrega deste (ADR-012).
+   */
+  async prepare(email: string, fullName: string): Promise<PreparedOtp> {
     const normalizedEmail = email.toLowerCase().trim();
     this.assertEmail(normalizedEmail);
     const name = fullName.trim();
@@ -67,19 +85,53 @@ export class OtpService {
       }
     }
 
-    await this.store.invalidateActive(normalizedEmail);
-
     const code = issueOtpCode(this.fixedCode);
     const expiresAt = new Date(Date.now() + this.ttlSeconds * 1000);
 
-    await this.store.create({
+    const created = await this.store.create({
       email: normalizedEmail,
       fullName: name,
       codeHash: this.hash(code),
       expiresAt,
     });
 
-    return { expiresInSeconds: this.ttlSeconds };
+    return {
+      otpId: created.id,
+      email: normalizedEmail,
+      fullName: name,
+      code,
+      expiresInSeconds: this.ttlSeconds,
+    };
+  }
+
+  /**
+   * Envia o código já gravado (fora de transação). Falha: apaga o código para
+   * não travar o cooldown e responde 503; nunca sucesso silencioso (AC3).
+   * Sucesso: só então invalida os códigos anteriores do e-mail.
+   */
+  async deliver(prepared: PreparedOtp): Promise<{ expiresInSeconds: number }> {
+    try {
+      await this.emailSender.sendOtp({
+        to: prepared.email,
+        fullName: prepared.fullName,
+        code: prepared.code,
+        expiresInSeconds: prepared.expiresInSeconds,
+      });
+    } catch (err) {
+      await this.store.delete(prepared.otpId).catch((cleanupErr: unknown) => {
+        this.logger.error(
+          `não apagou o OTP ${prepared.otpId} após falha de envio: ${String(cleanupErr)}`,
+        );
+      });
+      this.logger.warn(
+        `OTP não entregue: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      throw new ServiceUnavailableException(
+        "Could not send the code, try again shortly",
+      );
+    }
+    await this.store.invalidateOthers(prepared.email, prepared.otpId);
+    return { expiresInSeconds: prepared.expiresInSeconds };
   }
 
   /**

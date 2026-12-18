@@ -33,11 +33,15 @@ export class EmailOtpPrismaStore extends EmailOtpStore {
     return this.txHost.tx.emailOtp.create({ data });
   }
 
-  async invalidateActive(email: string): Promise<void> {
+  async invalidateOthers(email: string, keepId: string): Promise<void> {
     await this.txHost.tx.emailOtp.updateMany({
-      where: { email, consumedAt: null },
+      where: { email, consumedAt: null, id: { not: keepId } },
       data: { consumedAt: new Date() },
     });
+  }
+
+  async delete(id: string): Promise<void> {
+    await this.txHost.tx.emailOtp.deleteMany({ where: { id } });
   }
 
   async reserveAttempt(id: string, maxAttempts: number): Promise<boolean> {
