@@ -19,6 +19,7 @@
     "dev:down": "docker compose down",
     "dev:logs": "docker compose logs -f postgres rabbitmq",
     "db:migrate": "bash scripts/db-migrate.sh",
+    "db:seed": "bash scripts/db-seed.sh",
     "db:reset": "bash scripts/db-reset.sh",
     "contracts:generate": "bun run --cwd repos/contracts generate",
     "contracts:verify": "bun run contracts:generate && git diff --exit-code repos/contracts/",

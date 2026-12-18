@@ -12,6 +12,29 @@ datasource db {
 // Aggregates / State
 // -----------------------------------------------
 
+/// Catálogo (ADR-011): master global do produto (R-050).
+model CatalogProduct {
+  id        String      @id
+  name      String
+  createdAt DateTime    @default(now())
+
+  offers    ShopOffer[]
+}
+
+/// Oferta do produto numa loja (Shop legado = Bar): preço e disponibilidade.
+/// CHECK priceInCents > 0 na migration.
+model ShopOffer {
+  shopId       Int
+  productId    String
+  priceInCents Int
+  active       Boolean        @default(true)
+  updatedAt    DateTime       @updatedAt
+
+  product      CatalogProduct @relation(fields: [productId], references: [id])
+
+  @@id([shopId, productId])
+}
+
 model InventoryReservation {
   id            String                     @id @default(uuid())
   orderId       String                     @unique

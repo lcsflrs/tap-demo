@@ -18,13 +18,18 @@
       "types": "./dist/payment/v1/index.d.ts",
       "default": "./dist/payment/v1/index.js"
     },
+    "./inventory/v1": {
+      "types": "./dist/inventory/v1/index.d.ts",
+      "default": "./dist/inventory/v1/index.js"
+    },
     "./proto-path": {
       "types": "./dist/proto-path.d.ts",
       "default": "./dist/proto-path.js"
     },
     "./proto/order/v1/order.proto": "./proto/order/v1/order.proto",
     "./proto/auth/v1/auth.proto": "./proto/auth/v1/auth.proto",
-    "./proto/payment/v1/payment.proto": "./proto/payment/v1/payment.proto"
+    "./proto/payment/v1/payment.proto": "./proto/payment/v1/payment.proto",
+    "./proto/inventory/v1/inventory.proto": "./proto/inventory/v1/inventory.proto"
   },
   "scripts": {
     "generate": "node scripts/generate.mjs",

@@ -11,6 +11,7 @@ const protoPath = join(packageRoot, 'proto');
 const orderProto = join(protoPath, 'order', 'v1', 'order.proto');
 const authProto = join(protoPath, 'auth', 'v1', 'auth.proto');
 const paymentProto = join(protoPath, 'payment', 'v1', 'payment.proto');
+const inventoryProto = join(protoPath, 'inventory', 'v1', 'inventory.proto');
 
 const protocBin = require.resolve('@protobuf-ts/protoc/protoc.js');
 const tsProtoPlugin = join(
@@ -39,6 +40,7 @@ execFileSync(
     orderProto,
     authProto,
     paymentProto,
+    inventoryProto,
   ],
   {
     cwd: packageRoot,

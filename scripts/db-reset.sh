@@ -17,4 +17,7 @@ docker compose up -d --wait postgres rabbitmq
 echo "==> applying migrations"
 bash scripts/db-migrate.sh
 
+echo "==> seeding demo catalog"
+bash scripts/db-seed.sh
+
 echo "==> db:reset complete"
