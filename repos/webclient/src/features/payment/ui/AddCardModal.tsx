@@ -61,23 +61,17 @@ function formatCardNumber(value: string) {
 
 export function AddCardModal({ open, onClose }: Props) {
   const token = useAuthStore((s) => s.session?.token);
-  const storedDocument = useAuthStore((s) => s.session?.document ?? "");
   const setCard = usePaymentStore((s) => s.setCard);
   const setModalContent = usePaymentStore((s) => s.setModalContent);
   const client = useApolloClient();
 
   const [values, setValues] = useState(empty);
-  const [taxpayerId, setTaxpayerId] = useState(storedDocument);
+  // O CPF do titular não vem do cadastro: ele não fica no navegador (ADR-018).
+  const [taxpayerId, setTaxpayerId] = useState("");
   const [errors, setErrors] = useState<
     Partial<Record<keyof AddCardFormValues | "taxpayerId", string>>
   >({});
   const [loading, setLoading] = useState(false);
-
-  const [syncedDocument, setSyncedDocument] = useState(storedDocument);
-  if (storedDocument !== syncedDocument) {
-    setSyncedDocument(storedDocument);
-    if (storedDocument) setTaxpayerId(storedDocument);
-  }
 
   function set<K extends keyof AddCardFormValues>(
     key: K,

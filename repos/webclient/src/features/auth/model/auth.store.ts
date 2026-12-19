@@ -7,13 +7,16 @@ import type {
 } from "@/shared/api/tap/types";
 import { setApolloAuthToken } from "@/shared/api/apollo/client";
 import { useFichaStore } from "@/features/ficha/model/ficha.store";
+import {
+  AUTH_SESSION_STORE_VERSION,
+  migrateStoredSession,
+} from "./auth-session-migration";
 
 export type AuthSession = {
   token: string;
   status: TapAuthStatus;
   user: TapUser;
   hasCreditCard: boolean;
-  document?: string;
 };
 
 export type AuthModalContent =
@@ -36,7 +39,6 @@ type AuthState = {
   pendingEmail: PendingEmail | null;
   setSessionFromSignIn: (content: SignInGoogleContent) => void;
   updateStatus: (status: TapAuthStatus) => void;
-  completePendentData: (document: string) => void;
   clearSession: () => void;
   openSignIn: () => void;
   openEmailRequest: () => void;
@@ -80,15 +82,6 @@ export const useAuthStore = create<AuthState>()(
         });
       },
 
-      completePendentData: (document) => {
-        const current = get().session;
-        if (!current) return;
-        set({
-          session: { ...current, status: "ready", document },
-          modalContent: "ready",
-        });
-      },
-
       clearSession: () => {
         setApolloAuthToken(null);
         // A ficha ativa é do usuário que saiu (ADR-016).
@@ -112,6 +105,9 @@ export const useAuthStore = create<AuthState>()(
     {
       name: "tap-auth-session",
       partialize: (state) => ({ session: state.session }),
+      version: AUTH_SESSION_STORE_VERSION,
+      migrate: (persisted) =>
+        migrateStoredSession(persisted) as { session: AuthSession | null },
       onRehydrateStorage: () => (state) => {
         setApolloAuthToken(state?.session?.token ?? null);
       },

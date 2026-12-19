@@ -1,11 +1,17 @@
 import { useState } from "react";
+import { useMutation } from "@apollo/client/react";
 import { X } from "lucide-react";
 import { toast } from "@/shared/lib/toast";
 import { BottomModal } from "@/shared/ui/BottomModal";
 import { ModalHeader } from "@/shared/ui/ModalHeader";
 import { formatCpf, formatPhone, isValidCpf } from "@/shared/lib/cpf";
-import { tapApi } from "@/shared/api/tap/tap-api";
 import { useAuthStore } from "../model/auth.store";
+import { SUBMIT_PENDENT_DATA } from "../api/auth.graphql";
+import {
+  mapGatewaySignIn,
+  type GatewaySignInPayload,
+} from "../model/map-gateway-sign-in";
+import { pendentDataError } from "../lib/pendent-data-errors";
 import { usePaymentStore } from "@/features/payment/model/payment.store";
 
 type PendentDataModalProps = {
@@ -15,7 +21,11 @@ type PendentDataModalProps = {
 
 export function PendentDataModal({ open, onClose }: PendentDataModalProps) {
   const token = useAuthStore((s) => s.session?.token);
-  const completePendentData = useAuthStore((s) => s.completePendentData);
+  const setSessionFromSignIn = useAuthStore((s) => s.setSessionFromSignIn);
+  const clearSession = useAuthStore((s) => s.clearSession);
+  const [submitMutation] = useMutation<{
+    submitPendentData: GatewaySignInPayload;
+  }>(SUBMIT_PENDENT_DATA);
   const openPayment = usePaymentStore((s) => s.openModal);
 
   const [document, setDocument] = useState("");
@@ -40,13 +50,29 @@ export function PendentDataModal({ open, onClose }: PendentDataModalProps) {
 
     setLoading(true);
     try {
-      await tapApi.submitPendentData(token, { document, phone });
-      completePendentData(document);
+      // CPF e telefone ficam no auth (ADR-018); a resposta é a sessão nova.
+      const result = await submitMutation({
+        variables: { input: { document, phone } },
+      });
+      const payload = result.data?.submitPendentData;
+      if (!payload) throw new Error("Resposta vazia do submitPendentData");
+      setSessionFromSignIn(mapGatewaySignIn(payload));
       onClose();
       openPayment();
     } catch (error) {
       console.error(error);
-      toast.error("Não foi possível concluir o cadastro.");
+      const failure = pendentDataError(error);
+      if (failure.resetSession) {
+        // O modal segue montado: sem limpar, o próximo login na aba veria
+        // o CPF e o telefone digitados aqui.
+        setDocument("");
+        setPhone("");
+        setErrors({});
+        clearSession();
+        onClose();
+      }
+      if (failure.field) setErrors({ [failure.field]: failure.message });
+      toast.error(failure.message);
     } finally {
       setLoading(false);
     }
