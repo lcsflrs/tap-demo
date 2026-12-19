@@ -145,6 +145,46 @@ export function fichaStatusToNumber(object: FichaStatus): number {
   }
 }
 
+/** Mesmos valores do DefaultPaymentMethod da wallet (payment.proto). */
+export enum PaymentMethod {
+  PAYMENT_METHOD_UNSPECIFIED = "PAYMENT_METHOD_UNSPECIFIED",
+  PAYMENT_METHOD_BALANCE = "PAYMENT_METHOD_BALANCE",
+  PAYMENT_METHOD_CARD = "PAYMENT_METHOD_CARD",
+  UNRECOGNIZED = "UNRECOGNIZED",
+}
+
+export function paymentMethodFromJSON(object: any): PaymentMethod {
+  switch (object) {
+    case 0:
+    case "PAYMENT_METHOD_UNSPECIFIED":
+      return PaymentMethod.PAYMENT_METHOD_UNSPECIFIED;
+    case 1:
+    case "PAYMENT_METHOD_BALANCE":
+      return PaymentMethod.PAYMENT_METHOD_BALANCE;
+    case 2:
+    case "PAYMENT_METHOD_CARD":
+      return PaymentMethod.PAYMENT_METHOD_CARD;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return PaymentMethod.UNRECOGNIZED;
+  }
+}
+
+export function paymentMethodToNumber(object: PaymentMethod): number {
+  switch (object) {
+    case PaymentMethod.PAYMENT_METHOD_UNSPECIFIED:
+      return 0;
+    case PaymentMethod.PAYMENT_METHOD_BALANCE:
+      return 1;
+    case PaymentMethod.PAYMENT_METHOD_CARD:
+      return 2;
+    case PaymentMethod.UNRECOGNIZED:
+    default:
+      return -1;
+  }
+}
+
 export interface ShopProduct {
   id: string;
   name: string;
@@ -240,6 +280,15 @@ export interface CreateFichaRequest {
   installments: number;
   /** Obrigatória: repetir a chave com o mesmo carrinho devolve a mesma ficha. */
   idempotencyKey: string;
+  /**
+   * Método escolhido, congelado na ficha (ADR-017). Ausente ou UNSPECIFIED:
+   * o pagamento segue o caminho do gateway, sem ler a wallet.
+   */
+  paymentMethod?:
+    | PaymentMethod
+    | undefined;
+  /** Obrigatório com CARD (id do cartão na wallet do payment); proibido com BALANCE. */
+  cardId?: string | undefined;
 }
 
 export interface FichaItem {
@@ -263,6 +312,8 @@ export interface FichaResponse {
   /** Preenchidos depois da leitura. */
   orderId?: string | undefined;
   correlationId?: string | undefined;
+  paymentMethod?: PaymentMethod | undefined;
+  cardId?: string | undefined;
 }
 
 export interface GetFichaRequest {
@@ -1031,6 +1082,12 @@ export const CreateFichaRequest: MessageFns<CreateFichaRequest> = {
     if (message.idempotencyKey !== "") {
       writer.uint32(42).string(message.idempotencyKey);
     }
+    if (message.paymentMethod !== undefined) {
+      writer.uint32(48).int32(paymentMethodToNumber(message.paymentMethod));
+    }
+    if (message.cardId !== undefined) {
+      writer.uint32(58).string(message.cardId);
+    }
     return writer;
   },
 
@@ -1079,6 +1136,22 @@ export const CreateFichaRequest: MessageFns<CreateFichaRequest> = {
           }
 
           message.idempotencyKey = reader.string();
+          continue;
+        }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.paymentMethod = paymentMethodFromJSON(reader.int32());
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.cardId = reader.string();
           continue;
         }
       }
@@ -1206,6 +1279,12 @@ export const FichaResponse: MessageFns<FichaResponse> = {
     if (message.correlationId !== undefined) {
       writer.uint32(82).string(message.correlationId);
     }
+    if (message.paymentMethod !== undefined) {
+      writer.uint32(88).int32(paymentMethodToNumber(message.paymentMethod));
+    }
+    if (message.cardId !== undefined) {
+      writer.uint32(98).string(message.cardId);
+    }
     return writer;
   },
 
@@ -1294,6 +1373,22 @@ export const FichaResponse: MessageFns<FichaResponse> = {
           }
 
           message.correlationId = reader.string();
+          continue;
+        }
+        case 11: {
+          if (tag !== 88) {
+            break;
+          }
+
+          message.paymentMethod = paymentMethodFromJSON(reader.int32());
+          continue;
+        }
+        case 12: {
+          if (tag !== 98) {
+            break;
+          }
+
+          message.cardId = reader.string();
           continue;
         }
       }
