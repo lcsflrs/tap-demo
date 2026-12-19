@@ -18,20 +18,22 @@ function claims(token: string): Record<string, unknown> {
   return JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
 }
 
+// Vale para todos os describes do arquivo: sem NODE_ENV=test o sign exige
+// AUTH_JWT_SECRET.
+const saved = { ...process.env };
+
+beforeEach(() => {
+  process.env.NODE_ENV = "test";
+  process.env.OPERATOR_EMAILS = "op@tap.dev";
+  process.env.AUTH_JWT_TTL_SECONDS = "604800";
+  process.env.OPERATOR_JWT_TTL_SECONDS = "3600";
+});
+
+afterEach(() => {
+  process.env = { ...saved };
+});
+
 describe("AuthJwtService.sign: claim operator (US-30b, ADR-016)", () => {
-  const saved = { ...process.env };
-
-  beforeEach(() => {
-    process.env.NODE_ENV = "test";
-    process.env.OPERATOR_EMAILS = "op@tap.dev";
-    process.env.AUTH_JWT_TTL_SECONDS = "604800";
-    process.env.OPERATOR_JWT_TTL_SECONDS = "3600";
-  });
-
-  afterEach(() => {
-    process.env = { ...saved };
-  });
-
   it("operador recebe operator: true e token curto", async () => {
     const token = await new AuthJwtService().sign(user("OP@tap.dev"));
     const c = claims(token);
@@ -57,5 +59,41 @@ describe("AuthJwtService.sign: claim operator (US-30b, ADR-016)", () => {
     expect(buildSignInResult(user("cliente@tap.dev"), "t").user.operator).toBe(
       false,
     );
+  });
+});
+
+describe("status derivado dos dados (US-33a, ADR-018 decisão 3)", () => {
+  const legacyReady = {
+    ...user("cliente@tap.dev"),
+    status: AuthUserStatus.READY,
+    document: null,
+    phone: null,
+  } as UserRecord;
+
+  it("coluna READY sem CPF (auth velho na janela de deploy) sai PENDENT no JWT", async () => {
+    const token = await new AuthJwtService().sign(legacyReady);
+    expect(claims(token).status).toBe(AuthUserStatus.PENDENT);
+  });
+
+  it("e no login, com o que falta", () => {
+    const result = buildSignInResult(legacyReady, "t");
+    expect(result.status).toBe(AuthUserStatus.PENDENT);
+    expect(result.pendent).toEqual(["document", "phone"]);
+  });
+
+  it("com CPF e telefone sai READY mesmo com a coluna PENDENT", async () => {
+    const complete = {
+      ...legacyReady,
+      status: AuthUserStatus.PENDENT,
+      document: "52998224725",
+      phone: "11987654321",
+    } as UserRecord;
+    expect(claims(await new AuthJwtService().sign(complete)).status).toBe(
+      AuthUserStatus.READY,
+    );
+    expect(buildSignInResult(complete, "t")).toMatchObject({
+      status: AuthUserStatus.READY,
+      pendent: [],
+    });
   });
 });
