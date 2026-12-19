@@ -1,5 +1,9 @@
 import { createHmac } from "node:crypto";
 import { Injectable } from "@nestjs/common";
+import {
+  isOperatorEmail,
+  operatorJwtTtlSeconds,
+} from "../config/operator-access";
 import { resolveSecret } from "../config/runtime-env";
 import type { UserRecord } from "src/domain/repositories/user.repository";
 
@@ -31,15 +35,22 @@ export class AuthJwtService {
   async sign(user: UserRecord): Promise<string> {
     const header = base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
     const now = Math.floor(Date.now() / 1000);
+    // Operador (ADR-016): claim só quando verdadeiro e token de um turno, para
+    // que tirar o e-mail da lista valha em horas, não em dias.
+    const operator = isOperatorEmail(user.email);
+    const ttl = operator
+      ? Math.min(this.ttlSeconds, operatorJwtTtlSeconds())
+      : this.ttlSeconds;
     const payload = base64Url(
       JSON.stringify({
         sub: String(user.id),
         email: user.email,
         name: user.name,
         status: user.status,
+        ...(operator ? { operator: true } : {}),
         iss: "tap-auth",
         iat: now,
-        exp: now + this.ttlSeconds,
+        exp: now + ttl,
       }),
     );
     const data = `${header}.${payload}`;

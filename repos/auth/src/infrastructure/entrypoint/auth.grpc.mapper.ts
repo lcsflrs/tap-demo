@@ -23,6 +23,7 @@ export function mapSignInToProto(result: SignInResult): SignInResponse {
       name: result.user.name,
       email: result.user.email,
       image: result.user.image ?? undefined,
+      operator: result.user.operator,
     },
     status: mapStatus(result.status),
     pendent: result.pendent,
