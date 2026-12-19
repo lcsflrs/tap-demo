@@ -10,6 +10,7 @@ export type GatewaySignInPayload = {
     name: string;
     email: string;
     image?: string | null;
+    operator?: boolean;
   };
 };
 
@@ -31,6 +32,7 @@ export function mapGatewaySignIn(
       name: payload.user.name,
       email: payload.user.email,
       image: payload.user.image,
+      operator: payload.user.operator === true,
     },
   };
 }

@@ -5,6 +5,8 @@ export type TapUser = {
   name: string;
   email: string;
   image?: string | null;
+  /** Operador do balcão (ADR-016): pode ler fichas. */
+  operator?: boolean;
 };
 
 export type SignInGoogleContent = {

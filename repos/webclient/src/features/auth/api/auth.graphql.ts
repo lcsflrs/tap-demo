@@ -21,6 +21,7 @@ export const VERIFY_EMAIL_OTP = gql`
         name
         email
         image
+        operator
       }
     }
   }
@@ -38,6 +39,7 @@ export const SIGN_IN_GOOGLE = gql`
         name
         email
         image
+        operator
       }
     }
   }
