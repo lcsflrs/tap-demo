@@ -29,6 +29,12 @@ export class AuthUserModel {
 
   @Field({ nullable: true })
   image?: string | null;
+
+  @Field({
+    description:
+      'Operador do balcão (ADR-016): pode ler fichas com redeemFicha',
+  })
+  operator: boolean;
 }
 
 @ObjectType('SignInPayload')

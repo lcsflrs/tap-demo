@@ -15,6 +15,8 @@ export type GatewayJwtPayload = {
   customerId: number;
   email: string;
   name: string;
+  /** Operador do balcão (ADR-016): só `operator === true` no token vale. */
+  operator: boolean;
 };
 
 @Injectable()
@@ -61,6 +63,7 @@ export class GatewayJwtService {
       exp?: number;
       email?: string;
       name?: string;
+      operator?: unknown;
     };
     try {
       parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
@@ -88,6 +91,7 @@ export class GatewayJwtService {
       customerId,
       email: typeof parsed.email === 'string' ? parsed.email : '',
       name: typeof parsed.name === 'string' ? parsed.name : '',
+      operator: parsed.operator === true,
     };
   }
 }

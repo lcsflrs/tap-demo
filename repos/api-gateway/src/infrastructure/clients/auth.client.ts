@@ -88,6 +88,7 @@ export class AuthClient implements OnModuleInit {
       name: string;
       email: string;
       image?: string;
+      operator?: boolean;
     };
     status: ProtoStatus;
     pendent: string[];
@@ -103,6 +104,7 @@ export class AuthClient implements OnModuleInit {
         name: response.user.name,
         email: response.user.email,
         image: response.user.image ?? null,
+        operator: response.user.operator === true,
       },
       status:
         response.status === ProtoStatus.READY

@@ -9,7 +9,12 @@ import type { Request } from 'express';
 import { GatewayJwtService } from './gateway-jwt.service';
 
 type AuthedRequest = Request & {
-  user?: { customerId: number; email: string; name: string };
+  user?: {
+    customerId: number;
+    email: string;
+    name: string;
+    operator: boolean;
+  };
 };
 
 @Injectable()
@@ -31,6 +36,7 @@ export class GqlAuthGuard implements CanActivate {
       customerId: payload.customerId,
       email: payload.email,
       name: payload.name,
+      operator: payload.operator,
     };
     return true;
   }
