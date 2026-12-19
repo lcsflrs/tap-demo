@@ -24,6 +24,8 @@ Dados enviados à IOPay: `holder_name`, `card_number`, `expiration_month/year`, 
 
 ## Socket.IO (P0–P3)
 
+> Legado: o webclient atual não usa Socket.IO desde a US-30b. O status da compra vem da saga pelo gateway e pelo `realtime` ([ADR-016](../../../../docs/adr/ADR-016-ficha-no-order-e-leitura-pelo-operador.md)).
+
 | Item | Detalhe |
 |------|---------|
 | **Pacote** | `socket.io-client` v4 |
