@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import { ApolloAppProvider } from "@/app/providers/apollo-app-provider";
 import { AppLayout } from "@/app/layout/AppLayout";
@@ -11,11 +12,22 @@ import { PaymentHost } from "@/features/payment/ui/PaymentHost";
 import { env } from "@/shared/config/env";
 import { AnimatedToastHost } from "@/shared/ui/AnimatedToast";
 
+// Câmera e leitura do balcão ficam fora do bundle do cliente.
+const BalcaoPage = lazy(() =>
+  import("@/pages/balcao/ui/BalcaoPage").then((m) => ({ default: m.BalcaoPage })),
+);
+
 function CurrentPage() {
   const route = useHashRoute();
   switch (route.id) {
     case "monitor":
       return <MonitorPage />;
+    case "balcao":
+      return (
+        <Suspense fallback={null}>
+          <BalcaoPage />
+        </Suspense>
+      );
     case "catalog":
       return <CatalogPage id={route.catalogId} search={route.search} />;
     case "checkout":

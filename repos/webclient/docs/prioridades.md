@@ -14,7 +14,7 @@ Este documento define a ordem sugerida para recriar o frontend. **Toda a funcion
 | Carrinho de fichas | [p0-fichas.md](./p0-fichas.md) | `/shopping/[partyId]`, `/cart` |
 | Adicionar/autenticar cartão | [p0-fichas.md](./p0-fichas.md) | Modais de pagamento |
 | Gerar payment token + QR | [p0-fichas.md](./p0-fichas.md) | `/checkout` |
-| Status de pagamento (WebSocket) | [api/websocket.md](./api/websocket.md) | `/checkout` |
+| Status de pagamento (legado: WebSocket; hoje pela saga, ADR-016) | [api/websocket.md](./api/websocket.md) | `/checkout` |
 
 **Critério de conclusão P0:** usuário loga, compra ficha e vê confirmação de pagamento.
 

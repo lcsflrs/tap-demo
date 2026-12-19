@@ -118,7 +118,7 @@ Usado para: cartões, wallet, IOPay tokenization.
 |------------|------------------|-----------|
 | Google OAuth | `next-auth` + `@react-oauth/google`* | Login |
 | IOPay | `api.gateway.ts` (HTTP direto) | Tokenização de cartão |
-| Socket.IO | `socket.io-client` | Status de pagamento no checkout |
+| Socket.IO | `socket.io-client` | Status de pagamento no checkout (legado; o webclient atual acompanha pela saga desde a US-30b) |
 | Toast | `react-toastify` | Feedback de erros e status |
 | Forms | `react-hook-form` + `zod`/`yup` | CPF, telefone, cartão, centavos |
 

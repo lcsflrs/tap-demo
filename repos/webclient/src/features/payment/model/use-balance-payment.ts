@@ -6,18 +6,24 @@ import { usePaymentStore } from "@/features/payment/model/payment.store";
 import { useCartTotals } from "@/features/payment/model/use-cart-totals";
 import { useShopStore } from "@/entities/shop/model/shop.store";
 import { fetchWalletInfo } from "@/features/payment/api/wallet.client";
-import { tapApi } from "@/shared/api/tap/tap-api";
-import { LEGACY_CHECKOUT_UNAVAILABLE } from "@/features/payment/lib/legacy-shop-product-list";
+import {
+  currentCart,
+  useCreateFicha,
+} from "@/features/ficha/model/use-create-ficha";
+import {
+  createFichaErrorMessage,
+  fichaErrorKind,
+} from "@/features/ficha/lib/ficha-errors";
 import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
 
 export function useBalancePayment() {
   const token = useAuthStore((s) => s.session?.token);
   const actualShopId = useShopStore((s) => s.actualShopId);
-  const { totalProductPriceInCents, shopProductList } = useCartTotals();
+  const { totalProductPriceInCents } = useCartTotals();
+  const { createFicha } = useCreateFicha();
+  const clearSession = useAuthStore((s) => s.clearSession);
   const setModalContent = usePaymentStore((s) => s.setModalContent);
   const openModal = usePaymentStore((s) => s.openModal);
-  const setOrderId = usePaymentStore((s) => s.setOrderId);
-  const setJwtToken = usePaymentStore((s) => s.setJwtToken);
   const setDefaultPaymentMethod = usePaymentStore(
     (s) => s.setDefaultPaymentMethod,
   );
@@ -32,10 +38,6 @@ export function useBalancePayment() {
       toast.error("Loja inválida.");
       return;
     }
-    if (!shopProductList) {
-      toast.info(LEGACY_CHECKOUT_UNAVAILABLE);
-      return;
-    }
 
     try {
       const wallet = await fetchWalletInfo(client);
@@ -47,13 +49,7 @@ export function useBalancePayment() {
       );
 
       if (wallet.balance >= totalProductPriceInCents) {
-        const response = await tapApi.createOrder(token, {
-          shopProductList,
-          shopId: actualShopId,
-          installments: 1,
-        });
-        setJwtToken(response.jwtToken);
-        setOrderId(String(response.orderId));
+        await createFicha(currentCart(actualShopId, 1));
         setDefaultPaymentMethod("balance");
         navigateHash(ROUTES.checkout);
       } else {
@@ -62,22 +58,19 @@ export function useBalancePayment() {
       }
     } catch (error: unknown) {
       console.error(error);
-      const message =
-        (error as { response?: { data?: { message?: string } } })?.response
-          ?.data?.message ??
-        "Erro ao processar pagamento com saldo. Tente novamente.";
-      toast.error(message);
+      const kind = fichaErrorKind(error);
+      if (kind === "UNAUTHENTICATED") clearSession();
+      toast.error(createFichaErrorMessage(kind));
     }
   }, [
     client,
     token,
     actualShopId,
     totalProductPriceInCents,
-    shopProductList,
     setModalContent,
     openModal,
-    setOrderId,
-    setJwtToken,
+    createFicha,
+    clearSession,
     setDefaultPaymentMethod,
   ]);
 

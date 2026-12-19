@@ -5,6 +5,8 @@ export type TapUser = {
   name: string;
   email: string;
   image?: string | null;
+  /** Operador do balcão (ADR-016): pode ler fichas. */
+  operator?: boolean;
 };
 
 export type SignInGoogleContent = {
@@ -34,17 +36,6 @@ export type CardData = {
   expirationYear: string;
   holderName: string;
   authenticated: boolean;
-};
-
-export type CreateOrderRequest = {
-  shopProductList: Array<{ shopProductId: number; quantity: number }>;
-  shopId: number;
-  installments: number;
-};
-
-export type CreateOrderResponse = {
-  orderId: string | number;
-  jwtToken: string;
 };
 
 export type AddCardFormValues = {

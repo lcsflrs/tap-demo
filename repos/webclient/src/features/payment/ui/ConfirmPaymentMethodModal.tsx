@@ -4,14 +4,20 @@ import { toast } from "@/shared/lib/toast";
 import { useApolloClient } from "@apollo/client/react";
 import { BottomModal } from "@/shared/ui/BottomModal";
 import { ModalHeader } from "@/shared/ui/ModalHeader";
-import { tapApi } from "@/shared/api/tap/tap-api";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/features/auth/model/auth.store";
 import { useShopStore } from "@/entities/shop/model/shop.store";
 import { fetchDefaultCreditCard } from "../api/wallet.client";
 import { usePaymentStore } from "../model/payment.store";
 import { useCartTotals } from "../model/use-cart-totals";
-import { LEGACY_CHECKOUT_UNAVAILABLE } from "../lib/legacy-shop-product-list";
+import {
+  currentCart,
+  useCreateFicha,
+} from "@/features/ficha/model/use-create-ficha";
+import {
+  createFichaErrorMessage,
+  fichaErrorKind,
+} from "@/features/ficha/lib/ficha-errors";
 import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
 
 type Props = {
@@ -27,13 +33,12 @@ export function ConfirmPaymentMethodModal({ open, onClose }: Props) {
   const setCard = usePaymentStore((s) => s.setCard);
   const setInstallments = usePaymentStore((s) => s.setInstallments);
   const setModalContent = usePaymentStore((s) => s.setModalContent);
-  const setOrderId = usePaymentStore((s) => s.setOrderId);
-  const setJwtToken = usePaymentStore((s) => s.setJwtToken);
-  const setLoadingQrCode = usePaymentStore((s) => s.setLoadingQrCode);
   const setDefaultPaymentMethod = usePaymentStore(
     (s) => s.setDefaultPaymentMethod,
   );
-  const { shopProductList, getInstallmentsPrices, isEmpty } = useCartTotals();
+  const { getInstallmentsPrices, isEmpty } = useCartTotals();
+  const { createFicha } = useCreateFicha();
+  const clearSession = useAuthStore((s) => s.clearSession);
   const client = useApolloClient();
 
   const [loadingCards, setLoadingCards] = useState(false);
@@ -93,35 +98,21 @@ export function ConfirmPaymentMethodModal({ open, onClose }: Props) {
       toast.error("Sessão ou loja inválida.");
       return;
     }
-    if (!shopProductList) {
-      toast.info(LEGACY_CHECKOUT_UNAVAILABLE);
-      return;
-    }
 
     setLoading(true);
     try {
-      const response = await tapApi.createOrder(token, {
-        shopProductList,
-        shopId: actualShopId,
-        installments,
-      });
-      setJwtToken(response.jwtToken);
-      setOrderId(String(response.orderId));
+      await createFicha(currentCart(actualShopId, installments));
       setDefaultPaymentMethod("card");
       navigateHash(ROUTES.checkout);
 
       setTimeout(() => onClose(), 400);
-      setTimeout(() => {
-        setLoading(false);
-        setLoadingQrCode(false);
-      }, 1000);
+      setTimeout(() => setLoading(false), 1000);
     } catch (error) {
       console.error(error);
-      toast.error(
-        "Erro ao gerar ficha, talvez um dos produtos selecionados esteja indisponível",
-      );
+      const kind = fichaErrorKind(error);
+      if (kind === "UNAUTHENTICATED") clearSession();
+      toast.error(createFichaErrorMessage(kind));
       setLoading(false);
-      setLoadingQrCode(false);
     }
   }
 

@@ -6,6 +6,7 @@ import type {
   TapUser,
 } from "@/shared/api/tap/types";
 import { setApolloAuthToken } from "@/shared/api/apollo/client";
+import { useFichaStore } from "@/features/ficha/model/ficha.store";
 
 export type AuthSession = {
   token: string;
@@ -90,6 +91,8 @@ export const useAuthStore = create<AuthState>()(
 
       clearSession: () => {
         setApolloAuthToken(null);
+        // A ficha ativa é do usuário que saiu (ADR-016).
+        useFichaStore.getState().dismiss();
         set({
           session: null,
           open: false,

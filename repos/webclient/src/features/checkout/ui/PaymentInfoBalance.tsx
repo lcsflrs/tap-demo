@@ -3,12 +3,16 @@ import { toast } from "@/shared/lib/toast";
 import { formatCents } from "@/shared/lib/format";
 import { tapApi } from "@/shared/api/tap/tap-api";
 import { useAuthStore } from "@/features/auth/model/auth.store";
-import { useCartTotals } from "@/features/payment/model/use-cart-totals";
 
-export function PaymentInfoBalance() {
+type Props = {
+  /** Total congelado na ficha (ADR-016). */
+  totalInCents: number;
+};
+
+export function PaymentInfoBalance({ totalInCents }: Props) {
   const token = useAuthStore((s) => s.session?.token);
-  const { totalProductPriceFormatted, totalProductPriceInCents } =
-    useCartTotals();
+  const totalProductPriceInCents = totalInCents;
+  const totalProductPriceFormatted = formatCents(totalInCents);
   const [balanceInCents, setBalanceInCents] = useState<number | null>(null);
 
   useEffect(() => {

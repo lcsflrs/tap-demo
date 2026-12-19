@@ -46,7 +46,7 @@ Especificação completa do tap-web para recriar o frontend em um novo repositó
 | [api/payment-token.md](./api/payment-token.md) | Tokens/QR de fichas |
 | [api/worker.md](./api/worker.md) | Login e gestão de workers |
 | [api/promoter.md](./api/promoter.md) | Convites de promotor |
-| [api/websocket.md](./api/websocket.md) | Eventos Socket.IO |
+| [api/websocket.md](./api/websocket.md) | Eventos Socket.IO (legado; o webclient atual não usa, US-30b) |
 
 ### Frontend (referência completa)
 

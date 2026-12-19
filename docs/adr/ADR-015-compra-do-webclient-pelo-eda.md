@@ -33,8 +33,8 @@ A compra do webclient passa por um backend legado (`VITE_TAP_API_URL`, [`tap-api
 ## Consequências
 
 - O `api-gateway` passa a depender do `inventory` para o catálogo. Com o `inventory` fora do ar, `shopCatalog` responde 503 e a loja mostra o erro do catálogo, com "Tentar de novo".
-- **Estado transitório entre a US-30a e a US-30b:** o catálogo usa os ids do `inventory`, que o `create-order` legado não conhece. O webclient não chama o `create-order` com esses ids: avisa que a geração de ficha está temporariamente indisponível, até a US-30b. O carrinho continua sobrevivendo ao login.
-- `axios` e `tap-api.ts` ficam enquanto houver chamada ao legado (PIX e dados pendentes, US-33). `socket.io-client` sai na US-30b.
+- **Estado transitório entre a US-30a e a US-30b (encerrado):** enquanto a compra não passava pela saga, o webclient avisava que a geração de ficha estava indisponível em vez de chamar o `create-order` legado com os ids do `inventory`. Desde a US-30b, o checkout gera a ficha pelo gateway ([ADR-016](./ADR-016-ficha-no-order-e-leitura-pelo-operador.md)).
+- `axios` e `tap-api.ts` ficam enquanto houver chamada ao legado (PIX e dados pendentes, US-33). `socket.io-client` saiu na US-30b.
 - `shopCatalog` é público e sem cache nem limite de taxa no gateway: risco aceito nesta fase (rate limiting é da US-19).
 - A categoria "Demonstração" do seed (produtos de teste da saga) aparece no catálogo da loja 1 até existir seed por ambiente.
 - Rejeitado: manter o legado como padrão com o EDA atrás de uma flag por loja. Manteria dois catálogos e dois fluxos de compra sem prazo para acabar.

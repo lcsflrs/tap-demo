@@ -2,20 +2,29 @@ import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePaymentStore } from "@/features/payment/model/payment.store";
-import { useCartTotals } from "@/features/payment/model/use-cart-totals";
+import { formatCents, getMoneyFormatted } from "@/shared/lib/format";
+import { getTotalByInstallments } from "@/shared/lib/installments";
 
-export function PaymentInfoCard() {
+type Props = {
+  /** Total congelado na ficha (ADR-016). */
+  totalInCents: number;
+  installments: number;
+};
+
+export function PaymentInfoCard({ totalInCents, installments }: Props) {
   const card = usePaymentStore((s) => s.card);
-  const installments = usePaymentStore((s) => s.installments);
-  const {
-    totalProductPriceFormatted,
-    totalPriceFormattedWithTax,
-    finalPriceDividedByInstallmentsFormatted,
-    getOurServiceFinalFormatted,
-  } = useCartTotals();
   const [expanded, setExpanded] = useState(installments > 1);
 
-  if (!card) return null;
+  const total = totalInCents / 100;
+  const withTax = getTotalByInstallments(total, installments);
+  const totalProductPriceFormatted = formatCents(totalInCents);
+  const totalPriceFormattedWithTax = getMoneyFormatted(withTax);
+  const finalPriceDividedByInstallmentsFormatted = getMoneyFormatted(
+    withTax / installments,
+  );
+  const getOurServiceFinalFormatted = getMoneyFormatted(
+    Math.round((withTax - total) * 100) / 100,
+  );
 
   return (
     <button
@@ -58,9 +67,11 @@ export function PaymentInfoCard() {
           <div className="h-px w-full bg-gray-300" />
           <div className="flex w-full flex-row items-center justify-between">
             <span className="font-bold text-gray-800">Cartão de Crédito</span>
-            <span className="font-semibold text-gray-600">
-              •••• {card.last4Digits}
-            </span>
+            {card ? (
+              <span className="font-semibold text-gray-600">
+                •••• {card.last4Digits}
+              </span>
+            ) : null}
           </div>
         </div>
 

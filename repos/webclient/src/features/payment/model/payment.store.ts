@@ -17,9 +17,6 @@ type PaymentState = {
   cards: CardData[];
   card: CardData | null;
   installments: 1 | 2 | 3;
-  orderId: string | null;
-  jwtToken: string | null;
-  loadingQrCode: boolean;
   openModal: (content?: PaymentModalContent) => void;
   closeModal: () => void;
   setModalContent: (content: PaymentModalContent) => void;
@@ -28,9 +25,6 @@ type PaymentState = {
   setCards: (cards: CardData[]) => void;
   setCard: (card: CardData | null) => void;
   setInstallments: (n: 1 | 2 | 3) => void;
-  setOrderId: (orderId: string | null) => void;
-  setJwtToken: (jwtToken: string | null) => void;
-  setLoadingQrCode: (loading: boolean) => void;
 };
 
 export const usePaymentStore = create<PaymentState>((set) => ({
@@ -41,9 +35,6 @@ export const usePaymentStore = create<PaymentState>((set) => ({
   cards: [],
   card: null,
   installments: 1,
-  orderId: null,
-  jwtToken: null,
-  loadingQrCode: false,
 
   openModal: (content) =>
     set((state) => ({
@@ -57,7 +48,4 @@ export const usePaymentStore = create<PaymentState>((set) => ({
   setCards: (cards) => set({ cards }),
   setCard: (card) => set({ card }),
   setInstallments: (installments) => set({ installments }),
-  setOrderId: (orderId) => set({ orderId: orderId == null ? null : String(orderId) }),
-  setJwtToken: (jwtToken) => set({ jwtToken }),
-  setLoadingQrCode: (loadingQrCode) => set({ loadingQrCode }),
 }));

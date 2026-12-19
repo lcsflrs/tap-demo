@@ -1,5 +1,7 @@
 # API — WebSocket (Socket.IO)
 
+> **Legado, fora do webclient atual.** Desde a US-30b o webclient não usa Socket.IO nem o `create-order` do backend legado. O checkout gera a ficha pelo gateway (`createFicha`) e acompanha a compra por `ficha(id)` e `orderById`, com os eventos do próprio cliente pela subscription `domainEvents` do `realtime` ([ADR-013](../../../../docs/adr/ADR-013-autenticacao-e-escopo-no-realtime.md)) antecipando a consulta. O operador lê a ficha na tela `#/balcao` ([ADR-016](../../../../docs/adr/ADR-016-ficha-no-order-e-leitura-pelo-operador.md)). Este arquivo descreve o app antigo, como referência.
+
 ## Configuração
 
 ```ts
