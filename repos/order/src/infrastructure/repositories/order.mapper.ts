@@ -7,6 +7,7 @@ import type {
   OrderFailurePhase as PrismaOrderFailurePhase,
   OrderSagaStep as PrismaOrderSagaStep,
   OrderStatus as PrismaOrderStatus,
+  PaymentMethod as PrismaPaymentMethod,
 } from '../../../generated/prisma/enums';
 
 export type OrderPersistenceRow = Prisma.OrderGetPayload<{
@@ -32,6 +33,9 @@ export class OrderMapper {
       failurePhase: json.failurePhase as PrismaOrderFailurePhase | null,
       sagaStepChangedAt: json.sagaStepChangedAt,
       sagaStepTimeouts: json.sagaStepTimeouts,
+      // Congelado na criação: o update nunca mexe no método.
+      paymentMethod: json.paymentMethod as PrismaPaymentMethod | null,
+      cardId: json.cardId,
       items: {
         create: json.items.map((item) => ({
           productId: item.productId,
@@ -79,6 +83,8 @@ export class OrderMapper {
       version: row.version,
       sagaStepChangedAt: row.sagaStepChangedAt,
       sagaStepTimeouts: row.sagaStepTimeouts,
+      paymentMethod: row.paymentMethod,
+      cardId: row.cardId,
     });
   }
 }

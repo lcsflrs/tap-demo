@@ -22,6 +22,10 @@ type HandlerModule = typeof import('./create-ficha.handler');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const handlerModule = require('./create-ficha.handler') as HandlerModule;
 const { CreateFichaCommand, CreateFichaHandler } = handlerModule;
+type HashModule = typeof import('../../order/commands/create-order.handler');
+const { hashCreateOrderRequest } =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('../../order/commands/create-order.handler') as HashModule;
 
 const NOW = new Date('2026-12-19T12:00:00Z');
 const KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -198,5 +202,73 @@ describe('CreateFichaHandler (US-30b, ADR-016)', () => {
     expect(again.status).toBe(FichaStatus.REDEEMED);
     expect(again.orderId).toBe('o-1');
     expect(again.correlationId).toBe('corr-1');
+  });
+});
+
+describe('CreateFichaHandler — método de pagamento (US-32, ADR-017)', () => {
+  let repo: ReturnType<typeof makeFichaRepo>;
+  let handler: InstanceType<typeof CreateFichaHandler>;
+
+  beforeEach(() => {
+    setSystemTime(NOW);
+    repo = makeFichaRepo();
+    handler = new CreateFichaHandler(
+      repo as never,
+      makeOrderRepo() as never,
+      catalog() as never,
+      () => 'AAAA1111',
+    );
+  });
+
+  afterEach(() => setSystemTime());
+
+  it('congela o cartão escolhido e o devolve na visão', async () => {
+    const view = await handler.execute(
+      command({ paymentMethod: 'CARD', cardId: 'card-1' }),
+    );
+    expect(view.paymentMethod).toBe('CARD');
+    expect(view.cardId).toBe('card-1');
+  });
+
+  it('saldo só em 1 parcela e sem cartão', async () => {
+    await expect(
+      handler.execute(command({ paymentMethod: 'BALANCE', installments: 2 })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      handler.execute(command({ paymentMethod: 'BALANCE', cardId: 'card-1' })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      handler.execute(command({ paymentMethod: 'CARD' })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      handler.execute(command({ paymentMethod: 'PIX' })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('mesma chave com outro método é recusada', async () => {
+    await handler.execute(command({ paymentMethod: 'BALANCE' }));
+    await expect(
+      handler.execute(command({ paymentMethod: 'CARD', cardId: 'card-1' })),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('sem método o hash é o de antes (replay de ficha antiga segue valendo)', async () => {
+    const lines = [
+      { productId: 'brahma', quantity: 2 },
+      { productId: 'gelo', quantity: 1 },
+    ];
+    const input = { customerId: 7, shopId: 1, installments: 1, items: lines };
+    const v2 = hashCreateOrderRequest(input as never, lines as never);
+    expect(hashCreateOrderRequest(input as never, lines as never, null)).toBe(
+      v2,
+    );
+    expect(
+      hashCreateOrderRequest(input as never, lines as never, {
+        paymentMethod: 'BALANCE',
+        cardId: null,
+      }),
+    ).not.toBe(v2);
+    await handler.execute(command({ paymentMethod: null, cardId: '' }));
+    expect([...repo.rows.values()][0].hash).toBe(v2);
   });
 });

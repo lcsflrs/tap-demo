@@ -9,6 +9,7 @@ import { CommandHandler, ICommand, ICommandHandler } from '@nestjs/cqrs';
 import { randomUUID } from 'node:crypto';
 import { Cents, Id } from '@tap/kernel/domain';
 import { Ficha } from 'src/domain/model/ficha.aggregate';
+import { PaymentChoice, PaymentMethod } from 'src/domain/model/payment-choice';
 import { FichaRepository } from 'src/domain/repositories/ficha.repository';
 import { OrderRepository } from 'src/domain/repositories/order.repository';
 import { hashCreateOrderRequest } from '../../order/commands/create-order.handler';
@@ -38,7 +39,38 @@ export type CreateFichaInput = {
   installments: number;
   items: { productId: string; quantity: number }[];
   idempotencyKey: string;
+  /** ADR-017. Ausente, nulo ou vazio = sem escolha (caminho do gateway). */
+  paymentMethod?: string | null;
+  cardId?: string | null;
 };
+
+/**
+ * Escolha de pagamento da entrada. Parcelas só no cartão, como no legado.
+ * Erro de validação vira 400 antes do catálogo.
+ */
+export function paymentChoiceOf(input: CreateFichaInput): PaymentChoice | null {
+  const method = input.paymentMethod || null;
+  const cardId = input.cardId || null;
+  if (method === null) {
+    if (cardId !== null) {
+      throw new BadRequestException('cardId requires paymentMethod CARD');
+    }
+    return null;
+  }
+  if (method !== PaymentMethod.BALANCE && method !== PaymentMethod.CARD) {
+    throw new BadRequestException('paymentMethod must be BALANCE or CARD');
+  }
+  if (method === PaymentMethod.BALANCE && input.installments !== 1) {
+    throw new BadRequestException('balance payments take a single installment');
+  }
+  try {
+    return PaymentChoice.create(method, cardId);
+  } catch (e) {
+    throw new BadRequestException(
+      e instanceof Error ? e.message : 'Invalid payment method',
+    );
+  }
+}
 
 export class CreateFichaCommand implements ICommand {
   constructor(public readonly payload: CreateFichaInput) {}
@@ -77,6 +109,7 @@ export class CreateFichaHandler implements ICommandHandler<
       items: input.items,
     } as CreateOrderInput;
     validateCreateOrderInput(asOrder);
+    const payment = paymentChoiceOf(input);
     const lines = normalizeOrderLines(asOrder.items, this.limits);
     const key = input.idempotencyKey ?? '';
     if (!IDEMPOTENCY_KEY_PATTERN.test(key)) {
@@ -84,7 +117,11 @@ export class CreateFichaHandler implements ICommandHandler<
         'idempotencyKey must be 8-128 chars of letters, digits, "_" or "-"',
       );
     }
-    const requestHash = hashCreateOrderRequest(asOrder, lines);
+    const requestHash = hashCreateOrderRequest(
+      asOrder,
+      lines,
+      payment?.toJSON() ?? null,
+    );
     const customerId = String(input.customerId);
 
     const replay = await this.findReplay(customerId, key, requestHash);
@@ -101,7 +138,7 @@ export class CreateFichaHandler implements ICommandHandler<
     // aceita mais comandos.
     for (let attempt = 0; attempt < MAX_CODE_ATTEMPTS; attempt += 1) {
       try {
-        return await this.create(input, priced, key, requestHash);
+        return await this.create(input, priced, key, requestHash, payment);
       } catch (err) {
         if (!isUniqueViolation(err)) throw err;
         // Corrida com a mesma chave: devolve a vencedora. Senão, foi colisão
@@ -119,6 +156,7 @@ export class CreateFichaHandler implements ICommandHandler<
     lines: PricedOrderLine[],
     idempotencyKey: string,
     requestHash: string,
+    payment: PaymentChoice | null,
   ): Promise<FichaView> {
     const now = new Date();
     let ficha: Ficha;
@@ -137,6 +175,7 @@ export class CreateFichaHandler implements ICommandHandler<
         })),
         now,
         ttlMs: fichaTtlMs(),
+        payment,
       });
     } catch (e) {
       throw new BadRequestException(

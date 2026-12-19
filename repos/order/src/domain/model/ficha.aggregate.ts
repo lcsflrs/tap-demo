@@ -1,5 +1,6 @@
 import { AggregateRoot, Cents, Id } from '@tap/kernel/domain';
 import { FichaStatus } from './ficha-status.enum';
+import { PaymentChoice } from './payment-choice';
 
 const INT32_MAX = 2_147_483_647;
 
@@ -50,6 +51,9 @@ export type FichaJSON = {
   redeemedAt: Date | null;
   redeemedBy: string | null;
   orderId: string | null;
+  /** Método escolhido (ADR-017); nulos = ficha sem escolha. */
+  paymentMethod?: string | null;
+  cardId?: string | null;
 };
 
 /**
@@ -72,6 +76,7 @@ export class Ficha extends AggregateRoot {
     private _redeemedAt: Date | null,
     private _redeemedBy: string | null,
     private _orderId: Id | null,
+    private readonly _payment: PaymentChoice | null = null,
   ) {
     super(id);
   }
@@ -85,6 +90,7 @@ export class Ficha extends AggregateRoot {
     items: FichaLine[];
     now: Date;
     ttlMs: number;
+    payment?: PaymentChoice | null;
   }): Ficha {
     if (input.items.length === 0) {
       throw new Error('Ficha must have at least one item');
@@ -118,6 +124,7 @@ export class Ficha extends AggregateRoot {
       null,
       null,
       null,
+      input.payment ?? null,
     );
   }
 
@@ -140,6 +147,7 @@ export class Ficha extends AggregateRoot {
       json.redeemedAt,
       json.redeemedBy,
       json.orderId === null ? null : new Id(json.orderId),
+      PaymentChoice.fromColumns(json.paymentMethod, json.cardId),
     );
   }
 
@@ -165,6 +173,10 @@ export class Ficha extends AggregateRoot {
 
   get orderId(): Id | null {
     return this._orderId;
+  }
+
+  get payment(): PaymentChoice | null {
+    return this._payment;
   }
 
   get isRedeemed(): boolean {
@@ -216,6 +228,8 @@ export class Ficha extends AggregateRoot {
       redeemedAt: this._redeemedAt,
       redeemedBy: this._redeemedBy,
       orderId: this._orderId === null ? null : this._orderId.toJSON(),
+      paymentMethod: (this._payment?.method ?? null) as string | null,
+      cardId: this._payment?.cardId ?? null,
     };
   }
 }

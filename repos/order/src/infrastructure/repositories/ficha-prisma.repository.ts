@@ -7,6 +7,7 @@ import {
   FichaRepository,
   IdempotentFichaLookup,
 } from 'src/domain/repositories/ficha.repository';
+import type { PaymentMethod as PrismaPaymentMethod } from '../../../generated/prisma/enums';
 import { FichaMapper } from './ficha.mapper';
 
 @Injectable()
@@ -34,6 +35,8 @@ export class FichaPrismaRepository extends FichaRepository {
         totalInCents: json.totalInCents,
         createdAt: json.createdAt,
         expiresAt: json.expiresAt,
+        paymentMethod: json.paymentMethod as PrismaPaymentMethod | null,
+        cardId: json.cardId,
         items: {
           create: json.items.map((item) => ({
             productId: item.productId,

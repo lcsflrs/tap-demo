@@ -24,6 +24,8 @@ export type FichaView = {
   }[];
   orderId: string | null;
   correlationId: string | null;
+  paymentMethod: string | null;
+  cardId: string | null;
 };
 
 export function toFichaView(
@@ -43,6 +45,8 @@ export function toFichaView(
     items: json.items,
     orderId: json.orderId,
     correlationId,
+    paymentMethod: json.paymentMethod ?? null,
+    cardId: json.cardId ?? null,
   };
 }
 

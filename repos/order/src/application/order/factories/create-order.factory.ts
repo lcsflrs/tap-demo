@@ -6,6 +6,7 @@ import { Order } from 'src/domain/model/order.aggregate';
 import { OrderItem } from 'src/domain/model/order-item.entity';
 import { CreateOrderInput } from '../dto/create-order.input';
 import type { PricedOrderLine } from '../order-lines';
+import type { PaymentChoice } from 'src/domain/model/payment-choice';
 
 export function validateCreateOrderInput(input: CreateOrderInput): void {
   if (!Number.isInteger(input.customerId) || input.customerId <= 0) {
@@ -26,6 +27,7 @@ export function validateCreateOrderInput(input: CreateOrderInput): void {
 export function buildOrderFromCreateInput(
   input: CreateOrderInput,
   lines: PricedOrderLine[],
+  payment: PaymentChoice | null = null,
 ): Order {
   validateCreateOrderInput(input);
   const orderId = new Id(randomUUID());
@@ -45,6 +47,7 @@ export function buildOrderFromCreateInput(
       new Id(String(input.shopId)),
       items,
       input.installments,
+      payment,
     );
   } catch (e) {
     const message = e instanceof Error ? e.message : 'Invalid order';

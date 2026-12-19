@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { Cents, Id } from '@tap/kernel/domain';
 import { Ficha } from 'src/domain/model/ficha.aggregate';
+import { PaymentChoice, PaymentMethod } from 'src/domain/model/payment-choice';
 import { OrderStatus } from 'src/domain/model/order-status.enum';
 import {
   makeFichaRepo,
@@ -35,8 +36,13 @@ const { RedeemFichaCommand, RedeemFichaHandler } = handlerModule;
 const NOW = new Date('2026-12-19T12:00:00Z');
 const DAY = 24 * 3600 * 1000;
 
-async function seed(repo: ReturnType<typeof makeFichaRepo>, shopId = 1) {
+async function seed(
+  repo: ReturnType<typeof makeFichaRepo>,
+  shopId = 1,
+  payment: PaymentChoice | null = null,
+) {
   const ficha = Ficha.create({
+    payment,
     id: new Id('11111111-1111-4111-8111-111111111111'),
     code: 'ABCD2345',
     customerId: new Id('7'),
@@ -122,6 +128,22 @@ describe('RedeemFichaHandler (US-30b, ADR-016)', () => {
     const row = fichas.rows.get('11111111-1111-4111-8111-111111111111')!;
     expect(row.json.redeemedBy).toBe('op-9');
     expect(row.json.orderId).toBe(result.orderId);
+  });
+
+  it('o pedido herda o método congelado na ficha (US-32)', async () => {
+    fichas = makeFichaRepo();
+    handler = new RedeemFichaHandler(
+      fichas as never,
+      orders as never,
+      publisher as never,
+    );
+    await seed(fichas, 1, PaymentChoice.create(PaymentMethod.CARD, 'card-1'));
+    await redeem();
+    const saved = orders.save.mock.calls[0][0] as {
+      payment: PaymentChoice | null;
+    };
+    expect(saved.payment?.method).toBe(PaymentMethod.CARD);
+    expect(saved.payment?.cardId).toBe('card-1');
   });
 
   it('ler de novo devolve o mesmo pedido, sem criar outro', async () => {
