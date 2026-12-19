@@ -39,3 +39,18 @@ describe("cartSignature (US-30b)", () => {
     expect(newAttemptKey()).not.toBe(key);
   });
 });
+
+describe("cartSignature com método (US-32)", () => {
+  const base = {
+    shopId: 1,
+    installments: 1,
+    lines: [{ productId: "a", quantity: 1 }],
+  };
+
+  it("saldo, cartão e outro cartão são compras diferentes", () => {
+    const balance = cartSignature({ ...base, paymentMethod: "BALANCE" });
+    const card1 = cartSignature({ ...base, paymentMethod: "CARD", cardId: "c1" });
+    const card2 = cartSignature({ ...base, paymentMethod: "CARD", cardId: "c2" });
+    expect(new Set([balance, card1, card2, cartSignature(base)]).size).toBe(4);
+  });
+});

@@ -20,6 +20,8 @@ function ficha(id: string, status: Ficha["status"] = "AWAITING_REDEEM"): Ficha {
     expiresAt: "2026-12-20T12:00:00.000Z",
     orderId: null,
     correlationId: null,
+    paymentMethod: null,
+    cardId: null,
     items: [],
   };
 }
@@ -113,5 +115,36 @@ describe("makeFichaCreator (US-30b)", () => {
     expect(result.id).toBe("new");
     expect(keys[0]).not.toBe(keys[1]);
     expect(store.getState().fichaId).toBe("new");
+  });
+});
+
+describe("makeFichaCreator com método (US-32)", () => {
+  it("manda o método e o cartão; sem método não manda os campos", async () => {
+    const store = createFichaStore(memoryStorage());
+    const mutate = jest.fn(async (input: CreateFichaVariables) =>
+      ficha(input.idempotencyKey ? "f1" : "f0"),
+    );
+    const create = makeFichaCreator({ mutate, store });
+    await create({ ...CART, paymentMethod: "CARD", cardId: "card-1" });
+    expect(mutate.mock.calls[0][0]).toMatchObject({
+      paymentMethod: "CARD",
+      cardId: "card-1",
+    });
+    await create({ ...CART, installments: 2 });
+    expect(mutate.mock.calls[1][0]).not.toHaveProperty("paymentMethod");
+    expect(mutate.mock.calls[1][0]).not.toHaveProperty("cardId");
+  });
+
+  it("trocar saldo por cartão no mesmo carrinho usa outra chave", async () => {
+    const store = createFichaStore(memoryStorage());
+    const keys: string[] = [];
+    const mutate = jest.fn(async (input: CreateFichaVariables) => {
+      keys.push(input.idempotencyKey);
+      return ficha(`f${keys.length}`);
+    });
+    const create = makeFichaCreator({ mutate, store });
+    await create({ ...CART, paymentMethod: "BALANCE" });
+    await create({ ...CART, paymentMethod: "CARD", cardId: "card-1" });
+    expect(keys[0]).not.toBe(keys[1]);
   });
 });

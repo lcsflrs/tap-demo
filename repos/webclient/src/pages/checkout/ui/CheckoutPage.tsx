@@ -10,6 +10,7 @@ import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
 import { QRCode } from "@/features/checkout/ui/QRCode";
 import { PaymentInfoCard } from "@/features/checkout/ui/PaymentInfoCard";
 import { PaymentInfoBalance } from "@/features/checkout/ui/PaymentInfoBalance";
+import { shownPaymentMethod } from "@/features/checkout/lib/shown-payment-method";
 import { CheckoutProductCard } from "@/features/checkout/ui/CheckoutProductCard";
 import { useFichaStore } from "@/features/ficha/model/ficha.store";
 import { useFichaTracking } from "@/features/ficha/model/use-ficha-tracking";
@@ -203,12 +204,14 @@ function FichaView({ fichaId }: { fichaId: string }) {
         ) : null}
 
         {ficha ? (
-          defaultPaymentMethod === "balance" ? (
+          shownPaymentMethod(ficha.paymentMethod, defaultPaymentMethod) ===
+          "balance" ? (
             <PaymentInfoBalance totalInCents={ficha.totalInCents} />
           ) : (
             <PaymentInfoCard
               totalInCents={ficha.totalInCents}
               installments={ficha.installments}
+              cardId={ficha.cardId}
             />
           )
         ) : null}
