@@ -10,6 +10,7 @@ import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
 import { QRCode } from "@/features/checkout/ui/QRCode";
 import { PaymentInfoCard } from "@/features/checkout/ui/PaymentInfoCard";
 import { PaymentInfoBalance } from "@/features/checkout/ui/PaymentInfoBalance";
+import { shownPaymentMethod } from "@/features/checkout/lib/shown-payment-method";
 import { CheckoutProductCard } from "@/features/checkout/ui/CheckoutProductCard";
 import { useFichaStore } from "@/features/ficha/model/ficha.store";
 import { useFichaTracking } from "@/features/ficha/model/use-ficha-tracking";
@@ -70,7 +71,7 @@ export function CheckoutPage() {
 }
 
 function FichaView({ fichaId }: { fichaId: string }) {
-  const { ficha, state, stopped } = useFichaTracking(fichaId);
+  const { ficha, order, state, stopped } = useFichaTracking(fichaId);
   const defaultPaymentMethod = usePaymentStore((s) => s.defaultPaymentMethod);
   const getById = useCatalogStore((s) => s.getById);
   const clearSession = useAuthStore((s) => s.clearSession);
@@ -203,12 +204,18 @@ function FichaView({ fichaId }: { fichaId: string }) {
         ) : null}
 
         {ficha ? (
-          defaultPaymentMethod === "balance" ? (
-            <PaymentInfoBalance totalInCents={ficha.totalInCents} />
+          shownPaymentMethod(ficha.paymentMethod, defaultPaymentMethod) ===
+          "balance" ? (
+            <PaymentInfoBalance
+              totalInCents={ficha.totalInCents}
+              fichaStatus={ficha.status}
+              orderStatus={order?.status ?? null}
+            />
           ) : (
             <PaymentInfoCard
               totalInCents={ficha.totalInCents}
               installments={ficha.installments}
+              cardId={ficha.cardId}
             />
           )
         ) : null}

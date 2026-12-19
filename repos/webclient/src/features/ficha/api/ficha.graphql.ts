@@ -11,6 +11,8 @@ const FICHA_FIELDS = gql`
     expiresAt
     orderId
     correlationId
+    paymentMethod
+    cardId
     items {
       productId
       productName

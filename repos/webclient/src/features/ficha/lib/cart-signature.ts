@@ -9,7 +9,11 @@ export function cartSignature(cart: FichaCart): string {
     .filter((line) => line.quantity > 0)
     .map((line) => `${line.productId}x${line.quantity}`)
     .sort();
-  return `${cart.shopId}|${cart.installments}|${lines.join(",")}`;
+  // Outro método é outra compra: com a mesma chave o backend devolveria 409.
+  const method = cart.paymentMethod
+    ? `|${cart.paymentMethod}${cart.cardId ? `:${cart.cardId}` : ""}`
+    : "";
+  return `${cart.shopId}|${cart.installments}|${lines.join(",")}${method}`;
 }
 
 /** Chave nova por tentativa; casa com `^[A-Za-z0-9_-]{8,128}$`. */

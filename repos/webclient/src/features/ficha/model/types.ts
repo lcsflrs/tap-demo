@@ -1,4 +1,6 @@
 export type FichaStatus = "AWAITING_REDEEM" | "REDEEMED" | "EXPIRED";
+/** Método congelado na ficha (ADR-017). */
+export type PaymentMethod = "BALANCE" | "CARD";
 export type OrderStatus = "PROCESSING" | "COMPLETED" | "FAILED";
 export type FailurePhase = "INVENTORY" | "PAYMENT";
 
@@ -20,6 +22,8 @@ export type Ficha = {
   expiresAt: string;
   orderId: string | null;
   correlationId: string | null;
+  paymentMethod: PaymentMethod | null;
+  cardId: string | null;
   items: FichaItem[];
 };
 
@@ -49,4 +53,7 @@ export type FichaCart = {
   shopId: number;
   installments: number;
   lines: CartLineInput[];
+  /** Saldo ou cartão escolhido; o cartão leva o id da wallet. */
+  paymentMethod?: PaymentMethod;
+  cardId?: string;
 };

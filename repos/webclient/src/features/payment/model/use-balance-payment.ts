@@ -49,7 +49,9 @@ export function useBalancePayment() {
       );
 
       if (wallet.balance >= totalProductPriceInCents) {
-        await createFicha(currentCart(actualShopId, 1));
+        await createFicha(
+          currentCart(actualShopId, 1, { paymentMethod: "BALANCE" }),
+        );
         setDefaultPaymentMethod("balance");
         navigateHash(ROUTES.checkout);
       } else {

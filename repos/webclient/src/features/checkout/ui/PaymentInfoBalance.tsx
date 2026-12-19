@@ -1,33 +1,59 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "@/shared/lib/toast";
 import { formatCents } from "@/shared/lib/format";
-import { tapApi } from "@/shared/api/tap/tap-api";
+import { useApolloClient } from "@apollo/client/react";
+import { fetchWalletInfo } from "@/features/payment/api/wallet.client";
 import { useAuthStore } from "@/features/auth/model/auth.store";
+import { projectedBalance } from "@/features/checkout/lib/shown-payment-method";
+import type { FichaStatus, OrderStatus } from "@/features/ficha/model/types";
 
 type Props = {
   /** Total congelado na ficha (ADR-016). */
   totalInCents: number;
+  fichaStatus: FichaStatus;
+  /** Muda quando o pedido muda de estado: o saldo é lido de novo. */
+  orderStatus: OrderStatus | null;
 };
 
-export function PaymentInfoBalance({ totalInCents }: Props) {
+export function PaymentInfoBalance({
+  totalInCents,
+  fichaStatus,
+  orderStatus,
+}: Props) {
   const token = useAuthStore((s) => s.session?.token);
   const totalProductPriceInCents = totalInCents;
   const totalProductPriceFormatted = formatCents(totalInCents);
   const [balanceInCents, setBalanceInCents] = useState<number | null>(null);
+  const client = useApolloClient();
+  const loaded = useRef(false);
 
   useEffect(() => {
     if (!token) return;
-    tapApi
-      .getWalletInfo(token)
-      .then((r) => setBalanceInCents(r.balance ?? 0))
+    // Resposta de uma leitura anterior não sobrescreve a mais nova.
+    let cancelled = false;
+    // Saldo real da wallet no payment, pelo gateway (ADR-017).
+    fetchWalletInfo(client)
+      .then((r) => {
+        if (cancelled) return;
+        loaded.current = true;
+        setBalanceInCents(r.balance);
+      })
       .catch(() => {
+        // Falha ao reler mantém o último saldo bom, sem outro aviso.
+        if (cancelled || loaded.current) return;
         setBalanceInCents(0);
         toast.error("Não foi possível carregar seu saldo.");
       });
-  }, [token]);
+    return () => {
+      cancelled = true;
+    };
+  }, [token, client, fichaStatus, orderStatus]);
 
-  const remaining =
-    balanceInCents !== null ? balanceInCents - totalProductPriceInCents : null;
+  const remaining = projectedBalance(
+    balanceInCents,
+    totalProductPriceInCents,
+    fichaStatus,
+  );
 
   return (
     <div className="mt-4 w-full rounded-lg bg-white p-4 shadow-sm">
@@ -46,17 +72,21 @@ export function PaymentInfoBalance({ totalInCents }: Props) {
             {totalProductPriceFormatted}
           </span>
         </div>
-        <div className="my-1 flex justify-center">
-          <div className="h-px w-32 rounded-sm bg-gray-300" />
-        </div>
-        <div className="mb-1 flex w-full flex-row items-center justify-between">
-          <span className="text-sm text-gray-600">
-            Saldo após leitura da ficha
-          </span>
-          <span className="font-semibold text-gray-600">
-            {remaining !== null ? formatCents(remaining) : "..."}
-          </span>
-        </div>
+        {fichaStatus === "AWAITING_REDEEM" ? (
+          <>
+            <div className="my-1 flex justify-center">
+              <div className="h-px w-32 rounded-sm bg-gray-300" />
+            </div>
+            <div className="mb-1 flex w-full flex-row items-center justify-between">
+              <span className="text-sm text-gray-600">
+                Saldo após leitura da ficha
+              </span>
+              <span className="font-semibold text-gray-600">
+                {remaining !== null ? formatCents(remaining) : "..."}
+              </span>
+            </div>
+          </>
+        ) : null}
       </div>
     </div>
   );

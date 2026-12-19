@@ -101,7 +101,18 @@ export function ConfirmPaymentMethodModal({ open, onClose }: Props) {
 
     setLoading(true);
     try {
-      await createFicha(currentCart(actualShopId, installments));
+      if (!card) {
+        toast.error("Escolha um cartão para pagar.");
+        setLoading(false);
+        return;
+      }
+      // O cartão vai congelado na ficha: o payment cobra este, não o padrão.
+      await createFicha(
+        currentCart(actualShopId, installments, {
+          paymentMethod: "CARD",
+          cardId: card.id,
+        }),
+      );
       setDefaultPaymentMethod("card");
       navigateHash(ROUTES.checkout);
 

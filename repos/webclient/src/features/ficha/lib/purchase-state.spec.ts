@@ -56,6 +56,35 @@ describe("purchaseStateOf (US-30b)", () => {
     expect(payment.message).toContain("voltaram ao estoque");
   });
 
+  it("recusas do método escolhido explicam o motivo (US-32)", () => {
+    const failed = (reason: string) =>
+      purchaseStateOf({
+        fichaStatus: "REDEEMED",
+        order: order("FAILED", "PAYMENT", reason),
+      });
+    expect(failed("Insufficient balance").message).toContain("Saldo insuficiente");
+    expect(failed("Card not found").message).toContain("Cartão não encontrado");
+    expect(failed("Card blocked").message).toContain("Cartão bloqueado");
+    expect(failed("Card not authenticated").message).toContain(
+      "Cartão não autenticado",
+    );
+    expect(failed("Stale payment request").message).toContain("demorou");
+    expect(failed("").message).toBe(
+      "Pagamento recusado. Os itens voltaram ao estoque.",
+    );
+    expect(failed("constructor").message).toBe(
+      "Pagamento recusado. Os itens voltaram ao estoque.",
+    );
+    for (const reason of [
+      "Insufficient balance",
+      "Card not found",
+      "Stale payment request",
+    ]) {
+      expect(failed(reason).message).toContain("voltaram ao estoque");
+      expect(failed(reason).detail).toBe(reason);
+    }
+  });
+
   it("timeout da saga não afirma falta de estoque nem estoque liberado", () => {
     for (const [phase, reason] of [
       ["INVENTORY", "Saga timeout em AWAITING_INVENTORY_RESULT: o inventory não respondeu"],

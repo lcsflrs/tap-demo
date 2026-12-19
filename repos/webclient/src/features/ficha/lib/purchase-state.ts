@@ -92,5 +92,21 @@ export function purchaseStateOf(input: PurchaseInput): PurchaseState {
   if (order.failurePhase === "INVENTORY") {
     return failed("Sem estoque para um dos itens. Nada foi cobrado.", detail);
   }
-  return failed("Pagamento recusado. Os itens voltaram ao estoque.", detail);
+  return failed(`${paymentRefusal(detail)} Os itens voltaram ao estoque.`, detail);
+}
+
+/** Motivos do `payment` (ADR-017) em palavras do cliente. */
+const PAYMENT_REFUSALS: Record<string, string> = {
+  "Insufficient balance": "Saldo insuficiente.",
+  "Card not found": "Cartão não encontrado na sua carteira.",
+  "Card blocked": "Cartão bloqueado.",
+  "Card not authenticated": "Cartão não autenticado.",
+  "Invalid payment method": "Forma de pagamento inválida.",
+  "Stale payment request": "O pagamento demorou demais e não foi feito.",
+};
+
+function paymentRefusal(reason: string | null): string {
+  return reason && Object.hasOwn(PAYMENT_REFUSALS, reason)
+    ? PAYMENT_REFUSALS[reason]
+    : "Pagamento recusado.";
 }

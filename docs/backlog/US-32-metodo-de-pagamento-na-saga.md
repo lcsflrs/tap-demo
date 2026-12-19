@@ -4,7 +4,7 @@
 **Tipo:** Integração / pagamento
 **Depende de:** US-30b
 **Origem:** [ADR-015](../adr/ADR-015-compra-do-webclient-pelo-eda.md), decisão 4
-**Status:** Parcial (parte 1, backend, feita; [ADR-017](../adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md))
+**Status:** Feito ([ADR-017](../adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md))
 
 ---
 

@@ -4,15 +4,20 @@ import { cn } from "@/lib/utils";
 import { usePaymentStore } from "@/features/payment/model/payment.store";
 import { formatCents, getMoneyFormatted } from "@/shared/lib/format";
 import { getTotalByInstallments } from "@/shared/lib/installments";
+import { shownCard } from "@/features/checkout/lib/shown-payment-method";
 
 type Props = {
   /** Total congelado na ficha (ADR-016). */
   totalInCents: number;
   installments: number;
+  /** Cartão congelado na ficha (ADR-017). */
+  cardId: string | null;
 };
 
-export function PaymentInfoCard({ totalInCents, installments }: Props) {
-  const card = usePaymentStore((s) => s.card);
+export function PaymentInfoCard({ totalInCents, installments, cardId }: Props) {
+  const cards = usePaymentStore((s) => s.cards);
+  const current = usePaymentStore((s) => s.card);
+  const card = shownCard(cards, cardId, current);
   const [expanded, setExpanded] = useState(installments > 1);
 
   const total = totalInCents / 100;

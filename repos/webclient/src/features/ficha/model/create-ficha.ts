@@ -1,12 +1,14 @@
 import { cartSignature } from "../lib/cart-signature";
 import type { FichaStore } from "./ficha.store";
-import type { Ficha, FichaCart } from "./types";
+import type { Ficha, FichaCart, PaymentMethod } from "./types";
 
 export type CreateFichaVariables = {
   shopId: number;
   installments: number;
   idempotencyKey: string;
   items: { productId: string; quantity: number }[];
+  paymentMethod?: PaymentMethod;
+  cardId?: string;
 };
 
 export type FichaCreatorDeps = {
@@ -34,6 +36,8 @@ export function makeFichaCreator(deps: FichaCreatorDeps) {
         installments: cart.installments,
         idempotencyKey: deps.store.getState().keyFor(signature, now()),
         items,
+        ...(cart.paymentMethod ? { paymentMethod: cart.paymentMethod } : {}),
+        ...(cart.cardId ? { cardId: cart.cardId } : {}),
       });
 
     let ficha = await call();

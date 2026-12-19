@@ -32,10 +32,15 @@ function creatorFor(client: ApolloClient): Creator {
 }
 
 /** Carrinho atual como entrada da ficha. */
-export function currentCart(shopId: number, installments: number): FichaCart {
+export function currentCart(
+  shopId: number,
+  installments: number,
+  payment?: Pick<FichaCart, "paymentMethod" | "cardId">,
+): FichaCart {
   return {
     shopId,
     installments,
+    ...payment,
     lines: Object.values(useCartStore.getState().items).map((line) => ({
       productId: line.productId,
       quantity: line.quantity,
