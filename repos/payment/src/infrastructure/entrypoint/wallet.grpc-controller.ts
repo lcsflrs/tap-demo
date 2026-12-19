@@ -22,6 +22,7 @@ import {
 import { SetDefaultPaymentMethodCommand } from 'src/application/wallet/commands/set-default-payment-method.handler';
 import { GetCardTokenizationSessionQuery } from 'src/application/wallet/queries/get-card-tokenization-session.handler';
 import { WalletRepository } from 'src/domain/repositories/wallet.repository';
+import { WalletLedger } from 'src/domain/repositories/wallet-ledger';
 import { GrpcExceptionFilter } from '../filters/grpc-exception.filter';
 import {
   mapCardToProto,
@@ -37,6 +38,7 @@ export class WalletGrpcController {
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
     private readonly wallets: WalletRepository,
+    private readonly ledger: WalletLedger,
   ) {}
 
   @GrpcMethod('PaymentService', 'AddCreditCard')
@@ -109,9 +111,12 @@ export class WalletGrpcController {
   async getWalletInfo(
     request: CustomerIdRequest,
   ): Promise<GetWalletInfoResponse> {
-    const wallet = await this.wallets.findByCustomerId(request.customerId);
+    const [wallet, balanceInCents] = await Promise.all([
+      this.wallets.findByCustomerId(request.customerId),
+      this.ledger.balanceOf(request.customerId),
+    ]);
     return {
-      balanceInCents: 0,
+      balanceInCents,
       defaultPaymentMethod: mapMethodToProto(
         wallet?.defaultPaymentMethod ?? null,
       ),

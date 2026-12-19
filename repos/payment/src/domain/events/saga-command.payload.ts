@@ -22,3 +22,12 @@ export type SagaCommandPayload = {
   totalInCents: number;
   createdAt: string;
 };
+
+/**
+ * `order.payment-requested`: o comando comum mais o método escolhido na
+ * ficha (ADR-017). Sem método = caminho do gateway de antes.
+ */
+export type PaymentRequestedPayload = SagaCommandPayload & {
+  paymentMethod?: 'BALANCE' | 'CARD';
+  cardId?: string;
+};

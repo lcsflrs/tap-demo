@@ -13,12 +13,16 @@ import { OrderInventoryReservationRequestedEvent } from '../events/order-invento
 import { OrderPaymentRequestedEvent } from '../events/order-payment-requested.event';
 import { OrderSagaTimedOutEvent } from '../events/order-saga-timed-out.event';
 import type { OrderSagaTimeoutAction } from '../events/order-saga-timed-out.payload';
-import type { SagaCommandPayload } from '../events/saga-command.payload';
+import type {
+  PaymentRequestedPayload,
+  SagaCommandPayload,
+} from '../events/saga-command.payload';
 import { OrderFailurePhase } from './order-failure-phase.enum';
 import { OrderItem } from './order-item.entity';
 import { OrderSagaStep } from './order-saga-step.enum';
 import { OrderStatus } from './order-status.enum';
 import { APPLIED, SagaTransition } from './saga-transition';
+import { PaymentChoice } from './payment-choice';
 
 /**
  * Prefixo do motivo de falha gravado pelo watchdog. `onInventoryReserved` depende
@@ -47,6 +51,7 @@ export class Order extends AggregateRoot {
     private _failurePhase: OrderFailurePhase | null = null,
     private _sagaStepChangedAt: Date = new Date(),
     private _sagaStepTimeouts = 0,
+    private readonly _payment: PaymentChoice | null = null,
   ) {
     super(id);
   }
@@ -57,6 +62,7 @@ export class Order extends AggregateRoot {
     shopId: Id,
     items: OrderItem[],
     installments: number,
+    payment: PaymentChoice | null = null,
   ): Order {
     if (items.length === 0) {
       throw new Error('Order items cannot be empty');
@@ -80,6 +86,11 @@ export class Order extends AggregateRoot {
       OrderStatus.PROCESSING,
       installments,
       OrderSagaStep.AWAITING_RESERVE,
+      null,
+      null,
+      new Date(),
+      0,
+      payment,
     );
 
     order.apply(
@@ -105,6 +116,8 @@ export class Order extends AggregateRoot {
       version?: number;
       sagaStepChangedAt: Date;
       sagaStepTimeouts: number;
+      paymentMethod?: string | null;
+      cardId?: string | null;
     },
   ): Order {
     const items = json.items.map((i) => OrderItem.fromJSON(i));
@@ -127,6 +140,7 @@ export class Order extends AggregateRoot {
       json.failurePhase ?? null,
       json.sagaStepChangedAt,
       json.sagaStepTimeouts,
+      PaymentChoice.fromColumns(json.paymentMethod, json.cardId),
     );
     order._version = json.version ?? 0;
     return order;
@@ -134,6 +148,11 @@ export class Order extends AggregateRoot {
 
   get version(): number {
     return this._version;
+  }
+
+  /** Método escolhido na ficha; nulo no pedido do `createOrder`. */
+  get payment(): PaymentChoice | null {
+    return this._payment;
   }
 
   /** Chamado pelo repositório depois de um update bem-sucedido. */
@@ -203,7 +222,9 @@ export class Order extends AggregateRoot {
     if (ignored) return ignored;
 
     this.moveTo(OrderSagaStep.AWAITING_PAYMENT);
-    this.apply(new OrderPaymentRequestedEvent(this.buildSagaCommandPayload()));
+    this.apply(
+      new OrderPaymentRequestedEvent(this.buildPaymentRequestedPayload()),
+    );
     return APPLIED;
   }
 
@@ -433,6 +454,19 @@ export class Order extends AggregateRoot {
     );
   }
 
+  /** Só o comando de pagamento leva o método (ADR-017). */
+  private buildPaymentRequestedPayload(): PaymentRequestedPayload {
+    const base = this.buildSagaCommandPayload();
+    if (!this._payment) return base;
+    return this._payment.cardId === null
+      ? { ...base, paymentMethod: this._payment.method }
+      : {
+          ...base,
+          paymentMethod: this._payment.method,
+          cardId: this._payment.cardId,
+        };
+  }
+
   private buildSagaCommandPayload(): SagaCommandPayload {
     const shopIdNumber = Number.parseInt(this._shopId.toJSON(), 10);
     const customerIdNumber = Number.parseInt(this._customerId.toJSON(), 10);
@@ -477,6 +511,8 @@ export class Order extends AggregateRoot {
       failurePhase: this._failurePhase,
       sagaStepChangedAt: this._sagaStepChangedAt,
       sagaStepTimeouts: this._sagaStepTimeouts,
+      paymentMethod: (this._payment?.method ?? null) as string | null,
+      cardId: this._payment?.cardId ?? null,
     };
   }
 }

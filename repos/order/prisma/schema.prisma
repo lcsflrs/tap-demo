@@ -38,6 +38,10 @@ model Order {
   sagaStepChangedAt DateTime     @default(now())
   /// Timeouts já tratados no passo atual (reemissões de confirmação ou de liberação e a escalada); zera na troca de passo.
   sagaStepTimeouts Int             @default(0)
+  /// Método escolhido na ficha (ADR-017); nulo no pedido do createOrder.
+  paymentMethod PaymentMethod?
+  /// Cartão da wallet do payment, só com CARD.
+  cardId        String?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
@@ -67,6 +71,9 @@ model Ficha {
   redeemedAt     DateTime?
   redeemedBy     String?
   orderId        String?   @unique
+  /// Método escolhido no checkout (ADR-017), congelado como o preço.
+  paymentMethod  PaymentMethod?
+  cardId         String?
 
   items FichaItem[]
   order Order?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
@@ -125,6 +132,14 @@ enum OrderSagaStep {
 enum OrderFailurePhase {
   INVENTORY
   PAYMENT
+
+  @@schema("orders")
+}
+
+/// Mesmos valores do DefaultPaymentMethod da wallet no payment (ADR-017).
+enum PaymentMethod {
+  BALANCE
+  CARD
 
   @@schema("orders")
 }

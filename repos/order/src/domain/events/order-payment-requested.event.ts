@@ -1,12 +1,12 @@
 import { DomainEvent } from '@tap/kernel/domain';
 import { ORDER_PAYMENT_REQUESTED_ROUTING_KEY } from './routing-keys';
-import type { SagaCommandPayload } from './saga-command.payload';
+import type { PaymentRequestedPayload } from './saga-command.payload';
 
-export class OrderPaymentRequestedEvent extends DomainEvent<SagaCommandPayload> {
+export class OrderPaymentRequestedEvent extends DomainEvent<PaymentRequestedPayload> {
   static readonly EVENT_TYPE = ORDER_PAYMENT_REQUESTED_ROUTING_KEY;
   static readonly EVENT_VERSION = 1;
 
-  constructor(readonly payload: SagaCommandPayload) {
+  constructor(readonly payload: PaymentRequestedPayload) {
     super();
   }
 
@@ -26,7 +26,7 @@ export class OrderPaymentRequestedEvent extends DomainEvent<SagaCommandPayload> 
     return this.payload.orderId;
   }
 
-  toPayload(): SagaCommandPayload {
+  toPayload(): PaymentRequestedPayload {
     return this.payload;
   }
 }

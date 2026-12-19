@@ -7,6 +7,7 @@ import {
   FichaWrongShopError,
 } from './ficha.aggregate';
 import { FichaStatus } from './ficha-status.enum';
+import { PaymentChoice, PaymentMethod } from './payment-choice';
 
 const NOW = new Date('2026-12-19T12:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -136,5 +137,24 @@ describe('Ficha (US-30b, ADR-016)', () => {
     });
     const copy = Ficha.fromJSON(ficha.toJSON());
     expect(copy.toJSON()).toEqual(ficha.toJSON());
+  });
+});
+
+describe('Ficha — método de pagamento (ADR-017)', () => {
+  it('congela a escolha e a devolve no toJSON', () => {
+    const ficha = newFicha({
+      payment: PaymentChoice.create(PaymentMethod.CARD, 'card-1'),
+    });
+    expect(ficha.payment?.method).toBe(PaymentMethod.CARD);
+    const json = ficha.toJSON();
+    expect(json.paymentMethod).toBe('CARD');
+    expect(json.cardId).toBe('card-1');
+    expect(Ficha.fromJSON(json).payment?.cardId).toBe('card-1');
+  });
+
+  it('sem escolha fica nula', () => {
+    const json = newFicha().toJSON();
+    expect(json.paymentMethod).toBeNull();
+    expect(Ficha.fromJSON(json).payment).toBeNull();
   });
 });

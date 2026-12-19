@@ -7,6 +7,9 @@ import { PaymentApprovedEvent } from '../events/payment-approved.event';
 import { PaymentFailedEvent } from '../events/payment-failed.event';
 import { PaymentStatus } from './payment-status.enum';
 
+/** Como foi pago (ADR-017); nulo no caminho do gateway sem escolha. */
+export type PaymentMethodUsed = 'BALANCE' | 'CARD' | null;
+
 export class Payment extends AggregateRoot {
   constructor(
     id: Id,
@@ -15,6 +18,7 @@ export class Payment extends AggregateRoot {
     private readonly _installments: number,
     private _status: PaymentStatus,
     private _failureReason: string | null,
+    private readonly _method: PaymentMethodUsed = null,
   ) {
     super(id);
   }
@@ -24,6 +28,7 @@ export class Payment extends AggregateRoot {
     orderId: Id,
     totalInCents: Cents,
     installments: number,
+    method: PaymentMethodUsed = null,
   ): Payment {
     if (installments <= 0 || installments > 3) {
       throw new Error('Installments must be between 1 and 3');
@@ -36,6 +41,7 @@ export class Payment extends AggregateRoot {
       installments,
       PaymentStatus.APPROVED,
       null,
+      method,
     );
 
     payment.apply(
@@ -51,6 +57,7 @@ export class Payment extends AggregateRoot {
     totalInCents: Cents,
     installments: number,
     reason: string,
+    method: PaymentMethodUsed = null,
   ): Payment {
     const payment = new Payment(
       id,
@@ -59,6 +66,7 @@ export class Payment extends AggregateRoot {
       installments,
       PaymentStatus.FAILED,
       reason,
+      method,
     );
 
     payment.apply(new PaymentFailedEvent(id, orderId, reason));
@@ -74,6 +82,7 @@ export class Payment extends AggregateRoot {
       json.installments,
       PaymentStatus[json.status as keyof typeof PaymentStatus],
       json.failureReason,
+      (json.method ?? null) as PaymentMethodUsed,
     );
   }
 
@@ -99,6 +108,10 @@ export class Payment extends AggregateRoot {
     return this._installments;
   }
 
+  get method(): PaymentMethodUsed {
+    return this._method;
+  }
+
   toJSON() {
     return {
       id: this.id.toJSON(),
@@ -107,6 +120,7 @@ export class Payment extends AggregateRoot {
       installments: this._installments,
       status: this._status,
       failureReason: this._failureReason,
+      method: this._method as string | null,
     };
   }
 }

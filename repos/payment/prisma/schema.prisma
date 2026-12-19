@@ -19,6 +19,8 @@ model Payment {
   installments  Int           @default(1)
   status        PaymentStatus @default(APPROVED)
   failureReason String?
+  /// Saldo ou cartão (ADR-017), para auditoria; nulo no caminho do gateway.
+  method        DefaultPaymentMethod?
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
@@ -41,9 +43,32 @@ model CustomerWallet {
   providerCustomerId   String?
   defaultPaymentMethod DefaultPaymentMethod?
   defaultCardId        String?
+  /// Só o WalletLedger muda; nunca negativo (CHECK na migration).
+  balanceInCents       Int                   @default(0)
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   cards                SavedCard[]
+  ledgerEntries        WalletLedgerEntry[]
+}
+
+enum WalletLedgerKind {
+  DEBIT
+  CREDIT
+}
+
+/// Extrato do saldo (ADR-017): uma linha por mudança, um débito por pedido.
+model WalletLedgerEntry {
+  id            String           @id @default(uuid())
+  walletId      String
+  wallet        CustomerWallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  kind          WalletLedgerKind
+  amountInCents Int
+  orderId       String?
+  reason        String
+  createdAt     DateTime         @default(now())
+
+  @@unique([orderId, kind])
+  @@index([walletId, createdAt])
 }
 
 model SavedCard {

@@ -3,6 +3,7 @@ import { CqrsModule } from '@nestjs/cqrs';
 import { InfrastructureModule } from 'src/infrastructure/infrastructure.module';
 import { AddCreditCardHandler } from './commands/add-credit-card.handler';
 import { AuthenticateCardHandler } from './commands/authenticate-card.handler';
+import { CreditWalletHandler } from './commands/credit-wallet.handler';
 import { SetDefaultPaymentMethodHandler } from './commands/set-default-payment-method.handler';
 import { GetCardTokenizationSessionHandler } from './queries/get-card-tokenization-session.handler';
 
@@ -12,6 +13,7 @@ import { GetCardTokenizationSessionHandler } from './queries/get-card-tokenizati
     AddCreditCardHandler,
     SetDefaultPaymentMethodHandler,
     AuthenticateCardHandler,
+    CreditWalletHandler,
     GetCardTokenizationSessionHandler,
   ],
 })

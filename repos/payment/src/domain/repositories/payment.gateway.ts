@@ -9,6 +9,8 @@ export type AuthorizeInput = {
   idempotencyKey: string;
   amount: Cents;
   installments: number;
+  /** Token do cartão da wallet (ADR-017). Nunca vai para log. */
+  cardToken?: string;
 };
 
 /** Falhou antes de a requisição chegar ao gateway: seguro tentar de novo. */

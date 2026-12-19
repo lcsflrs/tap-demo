@@ -112,6 +112,8 @@ export class RedeemFichaHandler implements ICommandHandler<
         name: item.productName,
         unitPriceInCents: item.unitPrice.value,
       })),
+      // O pedido herda o método congelado na ficha (ADR-017).
+      ficha.payment,
     );
     ficha.redeem({
       now: new Date(),

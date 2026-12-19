@@ -28,7 +28,7 @@ Antes da transação, `CreateOrderHandler` normaliza os itens e valida a cardina
 
 Com chave de idempotência, procura o replay pelo hash `v2:`. O hash não leva preço nem nome, e as linhas entram ordenadas por produto. Só no caminho de criação consulta `ProductCatalog.offersFor(shopId, productIds)`, que é o gRPC do `inventory`.
 
-Produto não ofertado pela loja, inativo, preço ≤ 0 ou total acima de int32 resultam em `BadRequestException`, sem gravar nem publicar. Uma falha do catálogo resulta em `ServiceUnavailableException` (503). O preço e o nome lidos ficam no `OrderItem` e nos payloads de `order.created` e `order.payment-requested`.
+Produto não ofertado pela loja, inativo, preço ≤ 0 ou total acima de int32 resultam em `BadRequestException`, sem gravar nem publicar. Uma falha do catálogo resulta em `ServiceUnavailableException` (503). O preço e o nome lidos ficam no `OrderItem` e nos payloads de `order.created` e `order.payment-requested`. Pedido vindo de ficha leva ainda o método de pagamento (`paymentMethod`, `cardId`) só no `order.payment-requested` ([ADR-017](../../../docs/adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md)).
 
 ## Passo 1 — Handler abre transação
 

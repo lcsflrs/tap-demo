@@ -1,7 +1,10 @@
 import { PaymentStatus } from 'src/domain/model/payment-status.enum';
 import { Payment } from 'src/domain/model/payment.aggregate';
 import type { Prisma } from '../../../generated/prisma/client';
-import type { PaymentStatus as PrismaPaymentStatus } from '../../../generated/prisma/enums';
+import type {
+  DefaultPaymentMethod as PrismaPaymentMethod,
+  PaymentStatus as PrismaPaymentStatus,
+} from '../../../generated/prisma/enums';
 
 export type PaymentPersistenceRow = Prisma.PaymentGetPayload<
   Record<string, never>
@@ -17,6 +20,7 @@ export class PaymentMapper {
       installments: json.installments,
       status: json.status as PrismaPaymentStatus,
       failureReason: json.failureReason,
+      method: json.method as PrismaPaymentMethod | null,
     };
   }
 
@@ -36,6 +40,7 @@ export class PaymentMapper {
       installments: row.installments,
       status: row.status as PaymentStatus,
       failureReason: row.failureReason,
+      method: row.method,
     });
   }
 }

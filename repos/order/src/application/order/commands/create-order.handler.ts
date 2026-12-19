@@ -188,6 +188,7 @@ function normalizeIdempotencyKey(
 export function hashCreateOrderRequest(
   input: CreateOrderInput,
   lines: OrderLine[],
+  payment: { paymentMethod: string; cardId: string | null } | null = null,
 ): string {
   const canonical = JSON.stringify({
     customerId: input.customerId,
@@ -197,6 +198,8 @@ export function hashCreateOrderRequest(
     items: lines
       .map((line) => [line.productId, line.quantity] as const)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    // Só quando há método (ADR-017): sem ele o hash continua o v2 de antes.
+    ...(payment ? { payment: [payment.paymentMethod, payment.cardId] } : {}),
   });
   return `v2:${createHash('sha256').update(canonical).digest('hex')}`;
 }

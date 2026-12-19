@@ -23,6 +23,8 @@ export const FichaMapper = {
       redeemedAt: row.redeemedAt,
       redeemedBy: row.redeemedBy,
       orderId: row.orderId,
+      paymentMethod: row.paymentMethod,
+      cardId: row.cardId,
     });
   },
 };

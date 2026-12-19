@@ -1,6 +1,6 @@
 # ADR-008 — `payment` expõe wallet síncrono (além da saga)
 
-**Status:** Aceito
+**Status:** Aceito. O saldo da wallet e o débito na saga vêm do [ADR-017](./ADR-017-saldo-e-metodo-de-pagamento-na-saga.md).
 
 ## Contexto
 

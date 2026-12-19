@@ -7,6 +7,7 @@ import {
   FichaStatus as FichaStatusProto,
   OrderFailurePhase as OrderFailurePhaseProto,
   OrderStatus as OrderStatusProto,
+  PaymentMethod as PaymentMethodProto,
 } from '@tap/contracts/order/v1';
 import type { RedeemedFicha } from 'src/application/ficha/commands/redeem-ficha.handler';
 import type { CreateFichaInput } from 'src/application/ficha/commands/create-ficha.handler';
@@ -18,6 +19,31 @@ const STATUS: Record<FichaStatus, FichaStatusProto> = {
   [FichaStatus.REDEEMED]: FichaStatusProto.REDEEMED,
   [FichaStatus.EXPIRED]: FichaStatusProto.EXPIRED,
 };
+
+/** UNSPECIFIED e valores desconhecidos viram "sem escolha" ou erro no handler. */
+function paymentMethodFromProto(
+  method: PaymentMethodProto | undefined,
+): string | null {
+  switch (method) {
+    case PaymentMethodProto.PAYMENT_METHOD_BALANCE:
+      return 'BALANCE';
+    case PaymentMethodProto.PAYMENT_METHOD_CARD:
+      return 'CARD';
+    case undefined:
+    case PaymentMethodProto.PAYMENT_METHOD_UNSPECIFIED:
+      return null;
+    default:
+      return 'UNRECOGNIZED';
+  }
+}
+
+function paymentMethodToProto(
+  method: string | null,
+): PaymentMethodProto | undefined {
+  if (method === 'BALANCE') return PaymentMethodProto.PAYMENT_METHOD_BALANCE;
+  if (method === 'CARD') return PaymentMethodProto.PAYMENT_METHOD_CARD;
+  return undefined;
+}
 
 export function mapProtoToCreateFichaInput(
   req: CreateFichaRequest,
@@ -31,6 +57,8 @@ export function mapProtoToCreateFichaInput(
       productId: item.productId,
       quantity: item.quantity,
     })),
+    paymentMethod: paymentMethodFromProto(req.paymentMethod),
+    cardId: req.cardId || null,
   };
 }
 
@@ -46,6 +74,8 @@ export function mapFichaViewToProto(view: FichaView): FichaResponse {
     items: view.items.map((item) => ({ ...item })),
     orderId: view.orderId ?? undefined,
     correlationId: view.correlationId ?? undefined,
+    paymentMethod: paymentMethodToProto(view.paymentMethod),
+    cardId: view.cardId ?? undefined,
   };
 }
 

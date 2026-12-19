@@ -1,10 +1,14 @@
 import type {
+  CreateFichaRequest,
   FichaResponse,
   RedeemFichaResponse,
 } from '@tap/contracts/order/v1';
+import { PaymentMethod as PaymentMethodProto } from '@tap/contracts/order/v1';
 import {
+  CreateFichaInput,
   FichaModel,
   FichaStatusGql,
+  PaymentMethodGql,
   RedeemedFichaModel,
 } from '../../application/ficha/dto/ficha.models';
 import {
@@ -15,6 +19,44 @@ import {
 const STATUSES = new Set<string>(Object.values(FichaStatusGql));
 const ORDER_STATUSES = new Set<string>(Object.values(OrderStatus));
 const FAILURE_PHASES = new Set<string>(Object.values(OrderFailurePhase));
+
+const METHOD_TO_PROTO: Record<PaymentMethodGql, PaymentMethodProto> = {
+  [PaymentMethodGql.BALANCE]: PaymentMethodProto.PAYMENT_METHOD_BALANCE,
+  [PaymentMethodGql.CARD]: PaymentMethodProto.PAYMENT_METHOD_CARD,
+};
+
+function paymentMethodFromProto(
+  method: PaymentMethodProto | undefined,
+): PaymentMethodGql | null {
+  if (method === PaymentMethodProto.PAYMENT_METHOD_BALANCE) {
+    return PaymentMethodGql.BALANCE;
+  }
+  if (method === PaymentMethodProto.PAYMENT_METHOD_CARD) {
+    return PaymentMethodGql.CARD;
+  }
+  return null;
+}
+
+/** O dono é o do token; método e cartão só quando escolhidos (ADR-017). */
+export function mapCreateFichaInputToProto(
+  customerId: number,
+  input: CreateFichaInput,
+): CreateFichaRequest {
+  return {
+    customerId,
+    shopId: input.shopId,
+    installments: input.installments,
+    idempotencyKey: input.idempotencyKey,
+    items: input.items.map((item) => ({
+      productId: item.productId,
+      quantity: item.quantity,
+    })),
+    ...(input.paymentMethod
+      ? { paymentMethod: METHOD_TO_PROTO[input.paymentMethod] }
+      : {}),
+    ...(input.cardId ? { cardId: input.cardId } : {}),
+  };
+}
 
 export function mapFichaFromProto(response: FichaResponse): FichaModel {
   if (!STATUSES.has(response.status)) {
@@ -36,6 +78,8 @@ export function mapFichaFromProto(response: FichaResponse): FichaModel {
     })),
     orderId: response.orderId || null,
     correlationId: response.correlationId || null,
+    paymentMethod: paymentMethodFromProto(response.paymentMethod),
+    cardId: response.cardId || null,
   };
 }
 

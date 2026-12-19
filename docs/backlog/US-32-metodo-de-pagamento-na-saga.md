@@ -4,6 +4,7 @@
 **Tipo:** Integração / pagamento
 **Depende de:** US-30b
 **Origem:** [ADR-015](../adr/ADR-015-compra-do-webclient-pelo-eda.md), decisão 4
+**Status:** Parcial (parte 1, backend, feita; [ADR-017](../adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md))
 
 ---
 
@@ -15,8 +16,8 @@
 ## Como vai funcionar
 
 1. O pedido carrega o método escolhido (saldo ou cartão, e qual cartão) desde a ficha.
-2. `order.payment-requested` leva o método. É mudança de payload: aditiva se o campo for opcional, com o método padrão da wallet como fallback.
-3. O `payment` debita o saldo da wallet ou cobra o cartão no gateway, com a mesma idempotência de hoje. Saldo insuficiente vira `payment.declined` com motivo claro.
+2. `order.payment-requested` leva o método. É mudança de payload aditiva, com o campo opcional. Sem método, o caminho é o do gateway de antes, sem cair no método padrão da wallet ([ADR-017](../adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md), decisão 3).
+3. O `payment` debita o saldo da wallet ou cobra o cartão no gateway, com a mesma idempotência de hoje. Saldo insuficiente vira `payment.failed` com motivo claro.
 
 ## Critérios de aceite
 

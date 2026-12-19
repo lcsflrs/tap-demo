@@ -109,6 +109,18 @@ message CreateFichaRequest {
   int32 installments = 4;
   // Obrigatória: repetir a chave com o mesmo carrinho devolve a mesma ficha.
   string idempotency_key = 5;
+  // Método escolhido, congelado na ficha (ADR-017). Ausente ou UNSPECIFIED:
+  // o pagamento segue o caminho do gateway, sem ler a wallet.
+  optional PaymentMethod payment_method = 6;
+  // Obrigatório com CARD (id do cartão na wallet do payment); proibido com BALANCE.
+  optional string card_id = 7;
+}
+
+// Mesmos valores do DefaultPaymentMethod da wallet (payment.proto).
+enum PaymentMethod {
+  PAYMENT_METHOD_UNSPECIFIED = 0;
+  PAYMENT_METHOD_BALANCE = 1;
+  PAYMENT_METHOD_CARD = 2;
 }
 
 message FichaItem {
@@ -132,6 +144,8 @@ message FichaResponse {
   // Preenchidos depois da leitura.
   optional string order_id = 9;
   optional string correlation_id = 10;
+  optional PaymentMethod payment_method = 11;
+  optional string card_id = 12;
 }
 
 message GetFichaRequest {
