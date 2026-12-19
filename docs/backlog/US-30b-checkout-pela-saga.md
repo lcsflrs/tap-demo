@@ -4,6 +4,7 @@
 **Tipo:** Integração
 **Parte de:** US-30 ([ADR-015](../adr/ADR-015-compra-do-webclient-pelo-eda.md))
 **Depende de:** US-30a, US-24 (realtime autenticado)
+**Status:** Feito (partes 1 e 2)
 
 ---
 
