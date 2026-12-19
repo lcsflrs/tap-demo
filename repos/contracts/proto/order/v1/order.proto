@@ -87,8 +87,94 @@ message GetEventTimelineResponse {
   repeated EventLogEntry entries = 1;
 }
 
+// Ficha (ADR-016): congela itens e preço no checkout; a leitura no balcão
+// cria o pedido e dispara a saga.
+enum FichaStatus {
+  FICHA_STATUS_UNSPECIFIED = 0;
+  AWAITING_REDEEM = 1;
+  REDEEMED = 2;
+  EXPIRED = 3;
+}
+
+message FichaLine {
+  string product_id = 1;
+  int32 quantity = 2;
+}
+
+message CreateFichaRequest {
+  // Dono, tirado do JWT pelo gateway.
+  int32 customer_id = 1;
+  int32 shop_id = 2;
+  repeated FichaLine items = 3;
+  int32 installments = 4;
+  // Obrigatória: repetir a chave com o mesmo carrinho devolve a mesma ficha.
+  string idempotency_key = 5;
+}
+
+message FichaItem {
+  string product_id = 1;
+  string product_name = 2;
+  int32 quantity = 3;
+  int32 unit_price_in_cents = 4;
+}
+
+message FichaResponse {
+  string id = 1;
+  // Código de 8 caracteres que o QR codifica e o operador pode digitar.
+  string code = 2;
+  int32 shop_id = 3;
+  FichaStatus status = 4;
+  int32 total_in_cents = 5;
+  int32 installments = 6;
+  // ISO-8601.
+  string expires_at = 7;
+  repeated FichaItem items = 8;
+  // Preenchidos depois da leitura.
+  optional string order_id = 9;
+  optional string correlation_id = 10;
+}
+
+message GetFichaRequest {
+  string id = 1;
+  // Dono, tirado do JWT pelo gateway. Ausente, <= 0 ou outro dono: NOT_FOUND.
+  int32 customer_id = 2;
+}
+
+message RedeemFichaRequest {
+  string code = 1;
+  // Loja do balcão: ficha de outra loja é recusada (guarda de balcão).
+  int32 shop_id = 2;
+  // `sub` do operador, gravado como quem leu.
+  string operator_subject = 3;
+}
+
+message RedeemFichaResponse {
+  string ficha_id = 1;
+  string order_id = 2;
+  string correlation_id = 3;
+  int32 total_in_cents = 4;
+  // true quando a ficha já tinha sido lida: devolve o mesmo pedido.
+  bool already_redeemed = 5;
+  // Itens congelados: o que o balcão entrega.
+  repeated FichaItem items = 6;
+  // Estado do pedido agora: o balcão entrega só em COMPLETED.
+  OrderStatus order_status = 7;
+  optional OrderFailurePhase failure_phase = 8;
+  optional string failure_reason = 9;
+}
+
+// Consulta do balcão, só leitura: o estado do pedido de uma ficha já lida.
+message GetCounterFichaRequest {
+  string code = 1;
+  int32 shop_id = 2;
+}
+
 service OrderService {
   rpc CreateOrder(CreateOrderRequest) returns (CreatedOrderResponse);
   rpc GetOrderById(GetOrderByIdRequest) returns (OrderResponse);
   rpc GetEventTimeline(GetEventTimelineRequest) returns (GetEventTimelineResponse);
+  rpc CreateFicha(CreateFichaRequest) returns (FichaResponse);
+  rpc GetFicha(GetFichaRequest) returns (FichaResponse);
+  rpc RedeemFicha(RedeemFichaRequest) returns (RedeemFichaResponse);
+  rpc GetCounterFicha(GetCounterFichaRequest) returns (RedeemFichaResponse);
 }

@@ -96,6 +96,55 @@ export function orderFailurePhaseToNumber(object: OrderFailurePhase): number {
   }
 }
 
+/**
+ * Ficha (ADR-016): congela itens e preço no checkout; a leitura no balcão
+ * cria o pedido e dispara a saga.
+ */
+export enum FichaStatus {
+  FICHA_STATUS_UNSPECIFIED = "FICHA_STATUS_UNSPECIFIED",
+  AWAITING_REDEEM = "AWAITING_REDEEM",
+  REDEEMED = "REDEEMED",
+  EXPIRED = "EXPIRED",
+  UNRECOGNIZED = "UNRECOGNIZED",
+}
+
+export function fichaStatusFromJSON(object: any): FichaStatus {
+  switch (object) {
+    case 0:
+    case "FICHA_STATUS_UNSPECIFIED":
+      return FichaStatus.FICHA_STATUS_UNSPECIFIED;
+    case 1:
+    case "AWAITING_REDEEM":
+      return FichaStatus.AWAITING_REDEEM;
+    case 2:
+    case "REDEEMED":
+      return FichaStatus.REDEEMED;
+    case 3:
+    case "EXPIRED":
+      return FichaStatus.EXPIRED;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return FichaStatus.UNRECOGNIZED;
+  }
+}
+
+export function fichaStatusToNumber(object: FichaStatus): number {
+  switch (object) {
+    case FichaStatus.FICHA_STATUS_UNSPECIFIED:
+      return 0;
+    case FichaStatus.AWAITING_REDEEM:
+      return 1;
+    case FichaStatus.REDEEMED:
+      return 2;
+    case FichaStatus.EXPIRED:
+      return 3;
+    case FichaStatus.UNRECOGNIZED:
+    default:
+      return -1;
+  }
+}
+
 export interface ShopProduct {
   id: string;
   name: string;
@@ -176,6 +225,79 @@ export interface EventLogEntry {
 
 export interface GetEventTimelineResponse {
   entries: EventLogEntry[];
+}
+
+export interface FichaLine {
+  productId: string;
+  quantity: number;
+}
+
+export interface CreateFichaRequest {
+  /** Dono, tirado do JWT pelo gateway. */
+  customerId: number;
+  shopId: number;
+  items: FichaLine[];
+  installments: number;
+  /** Obrigatória: repetir a chave com o mesmo carrinho devolve a mesma ficha. */
+  idempotencyKey: string;
+}
+
+export interface FichaItem {
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPriceInCents: number;
+}
+
+export interface FichaResponse {
+  id: string;
+  /** Código de 8 caracteres que o QR codifica e o operador pode digitar. */
+  code: string;
+  shopId: number;
+  status: FichaStatus;
+  totalInCents: number;
+  installments: number;
+  /** ISO-8601. */
+  expiresAt: string;
+  items: FichaItem[];
+  /** Preenchidos depois da leitura. */
+  orderId?: string | undefined;
+  correlationId?: string | undefined;
+}
+
+export interface GetFichaRequest {
+  id: string;
+  /** Dono, tirado do JWT pelo gateway. Ausente, <= 0 ou outro dono: NOT_FOUND. */
+  customerId: number;
+}
+
+export interface RedeemFichaRequest {
+  code: string;
+  /** Loja do balcão: ficha de outra loja é recusada (guarda de balcão). */
+  shopId: number;
+  /** `sub` do operador, gravado como quem leu. */
+  operatorSubject: string;
+}
+
+export interface RedeemFichaResponse {
+  fichaId: string;
+  orderId: string;
+  correlationId: string;
+  totalInCents: number;
+  /** true quando a ficha já tinha sido lida: devolve o mesmo pedido. */
+  alreadyRedeemed: boolean;
+  /** Itens congelados: o que o balcão entrega. */
+  items: FichaItem[];
+  /** Estado do pedido agora: o balcão entrega só em COMPLETED. */
+  orderStatus: OrderStatus;
+  failurePhase?: OrderFailurePhase | undefined;
+  failureReason?: string | undefined;
+}
+
+/** Consulta do balcão, só leitura: o estado do pedido de uma ficha já lida. */
+export interface GetCounterFichaRequest {
+  code: string;
+  shopId: number;
 }
 
 export const TAP_ORDER_V1_PACKAGE_NAME = "tap.order.v1";
@@ -840,12 +962,652 @@ export const GetEventTimelineResponse: MessageFns<GetEventTimelineResponse> = {
   },
 };
 
+function createBaseFichaLine(): FichaLine {
+  return { productId: "", quantity: 0 };
+}
+
+export const FichaLine: MessageFns<FichaLine> = {
+  encode(message: FichaLine, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.productId !== "") {
+      writer.uint32(10).string(message.productId);
+    }
+    if (message.quantity !== 0) {
+      writer.uint32(16).int32(message.quantity);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FichaLine {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseFichaLine();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.productId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.quantity = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseCreateFichaRequest(): CreateFichaRequest {
+  return { customerId: 0, shopId: 0, items: [], installments: 0, idempotencyKey: "" };
+}
+
+export const CreateFichaRequest: MessageFns<CreateFichaRequest> = {
+  encode(message: CreateFichaRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.customerId !== 0) {
+      writer.uint32(8).int32(message.customerId);
+    }
+    if (message.shopId !== 0) {
+      writer.uint32(16).int32(message.shopId);
+    }
+    for (const v of message.items) {
+      FichaLine.encode(v!, writer.uint32(26).fork()).join();
+    }
+    if (message.installments !== 0) {
+      writer.uint32(32).int32(message.installments);
+    }
+    if (message.idempotencyKey !== "") {
+      writer.uint32(42).string(message.idempotencyKey);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CreateFichaRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseCreateFichaRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.customerId = reader.int32();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.shopId = reader.int32();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.items.push(FichaLine.decode(reader, reader.uint32()));
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.installments = reader.int32();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.idempotencyKey = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseFichaItem(): FichaItem {
+  return { productId: "", productName: "", quantity: 0, unitPriceInCents: 0 };
+}
+
+export const FichaItem: MessageFns<FichaItem> = {
+  encode(message: FichaItem, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.productId !== "") {
+      writer.uint32(10).string(message.productId);
+    }
+    if (message.productName !== "") {
+      writer.uint32(18).string(message.productName);
+    }
+    if (message.quantity !== 0) {
+      writer.uint32(24).int32(message.quantity);
+    }
+    if (message.unitPriceInCents !== 0) {
+      writer.uint32(32).int32(message.unitPriceInCents);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FichaItem {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseFichaItem();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.productId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.productName = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.quantity = reader.int32();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.unitPriceInCents = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseFichaResponse(): FichaResponse {
+  return {
+    id: "",
+    code: "",
+    shopId: 0,
+    status: FichaStatus.FICHA_STATUS_UNSPECIFIED,
+    totalInCents: 0,
+    installments: 0,
+    expiresAt: "",
+    items: [],
+  };
+}
+
+export const FichaResponse: MessageFns<FichaResponse> = {
+  encode(message: FichaResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.id !== "") {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.code !== "") {
+      writer.uint32(18).string(message.code);
+    }
+    if (message.shopId !== 0) {
+      writer.uint32(24).int32(message.shopId);
+    }
+    if (message.status !== FichaStatus.FICHA_STATUS_UNSPECIFIED) {
+      writer.uint32(32).int32(fichaStatusToNumber(message.status));
+    }
+    if (message.totalInCents !== 0) {
+      writer.uint32(40).int32(message.totalInCents);
+    }
+    if (message.installments !== 0) {
+      writer.uint32(48).int32(message.installments);
+    }
+    if (message.expiresAt !== "") {
+      writer.uint32(58).string(message.expiresAt);
+    }
+    for (const v of message.items) {
+      FichaItem.encode(v!, writer.uint32(66).fork()).join();
+    }
+    if (message.orderId !== undefined) {
+      writer.uint32(74).string(message.orderId);
+    }
+    if (message.correlationId !== undefined) {
+      writer.uint32(82).string(message.correlationId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): FichaResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseFichaResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.code = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.shopId = reader.int32();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.status = fichaStatusFromJSON(reader.int32());
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.totalInCents = reader.int32();
+          continue;
+        }
+        case 6: {
+          if (tag !== 48) {
+            break;
+          }
+
+          message.installments = reader.int32();
+          continue;
+        }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.expiresAt = reader.string();
+          continue;
+        }
+        case 8: {
+          if (tag !== 66) {
+            break;
+          }
+
+          message.items.push(FichaItem.decode(reader, reader.uint32()));
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.orderId = reader.string();
+          continue;
+        }
+        case 10: {
+          if (tag !== 82) {
+            break;
+          }
+
+          message.correlationId = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseGetFichaRequest(): GetFichaRequest {
+  return { id: "", customerId: 0 };
+}
+
+export const GetFichaRequest: MessageFns<GetFichaRequest> = {
+  encode(message: GetFichaRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.id !== "") {
+      writer.uint32(10).string(message.id);
+    }
+    if (message.customerId !== 0) {
+      writer.uint32(16).int32(message.customerId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetFichaRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseGetFichaRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.customerId = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseRedeemFichaRequest(): RedeemFichaRequest {
+  return { code: "", shopId: 0, operatorSubject: "" };
+}
+
+export const RedeemFichaRequest: MessageFns<RedeemFichaRequest> = {
+  encode(message: RedeemFichaRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.code !== "") {
+      writer.uint32(10).string(message.code);
+    }
+    if (message.shopId !== 0) {
+      writer.uint32(16).int32(message.shopId);
+    }
+    if (message.operatorSubject !== "") {
+      writer.uint32(26).string(message.operatorSubject);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RedeemFichaRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseRedeemFichaRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.code = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.shopId = reader.int32();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.operatorSubject = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseRedeemFichaResponse(): RedeemFichaResponse {
+  return {
+    fichaId: "",
+    orderId: "",
+    correlationId: "",
+    totalInCents: 0,
+    alreadyRedeemed: false,
+    items: [],
+    orderStatus: OrderStatus.ORDER_STATUS_UNSPECIFIED,
+  };
+}
+
+export const RedeemFichaResponse: MessageFns<RedeemFichaResponse> = {
+  encode(message: RedeemFichaResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.fichaId !== "") {
+      writer.uint32(10).string(message.fichaId);
+    }
+    if (message.orderId !== "") {
+      writer.uint32(18).string(message.orderId);
+    }
+    if (message.correlationId !== "") {
+      writer.uint32(26).string(message.correlationId);
+    }
+    if (message.totalInCents !== 0) {
+      writer.uint32(32).int32(message.totalInCents);
+    }
+    if (message.alreadyRedeemed !== false) {
+      writer.uint32(40).bool(message.alreadyRedeemed);
+    }
+    for (const v of message.items) {
+      FichaItem.encode(v!, writer.uint32(50).fork()).join();
+    }
+    if (message.orderStatus !== OrderStatus.ORDER_STATUS_UNSPECIFIED) {
+      writer.uint32(56).int32(orderStatusToNumber(message.orderStatus));
+    }
+    if (message.failurePhase !== undefined) {
+      writer.uint32(64).int32(orderFailurePhaseToNumber(message.failurePhase));
+    }
+    if (message.failureReason !== undefined) {
+      writer.uint32(74).string(message.failureReason);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): RedeemFichaResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseRedeemFichaResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.fichaId = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.orderId = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.correlationId = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.totalInCents = reader.int32();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.alreadyRedeemed = reader.bool();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.items.push(FichaItem.decode(reader, reader.uint32()));
+          continue;
+        }
+        case 7: {
+          if (tag !== 56) {
+            break;
+          }
+
+          message.orderStatus = orderStatusFromJSON(reader.int32());
+          continue;
+        }
+        case 8: {
+          if (tag !== 64) {
+            break;
+          }
+
+          message.failurePhase = orderFailurePhaseFromJSON(reader.int32());
+          continue;
+        }
+        case 9: {
+          if (tag !== 74) {
+            break;
+          }
+
+          message.failureReason = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseGetCounterFichaRequest(): GetCounterFichaRequest {
+  return { code: "", shopId: 0 };
+}
+
+export const GetCounterFichaRequest: MessageFns<GetCounterFichaRequest> = {
+  encode(message: GetCounterFichaRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.code !== "") {
+      writer.uint32(10).string(message.code);
+    }
+    if (message.shopId !== 0) {
+      writer.uint32(16).int32(message.shopId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetCounterFichaRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseGetCounterFichaRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.code = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 16) {
+            break;
+          }
+
+          message.shopId = reader.int32();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
 export interface OrderServiceClient {
   createOrder(request: CreateOrderRequest): Observable<CreatedOrderResponse>;
 
   getOrderById(request: GetOrderByIdRequest): Observable<OrderResponse>;
 
   getEventTimeline(request: GetEventTimelineRequest): Observable<GetEventTimelineResponse>;
+
+  createFicha(request: CreateFichaRequest): Observable<FichaResponse>;
+
+  getFicha(request: GetFichaRequest): Observable<FichaResponse>;
+
+  redeemFicha(request: RedeemFichaRequest): Observable<RedeemFichaResponse>;
+
+  getCounterFicha(request: GetCounterFichaRequest): Observable<RedeemFichaResponse>;
 }
 
 export interface OrderServiceController {
@@ -858,11 +1620,31 @@ export interface OrderServiceController {
   getEventTimeline(
     request: GetEventTimelineRequest,
   ): Promise<GetEventTimelineResponse> | Observable<GetEventTimelineResponse> | GetEventTimelineResponse;
+
+  createFicha(request: CreateFichaRequest): Promise<FichaResponse> | Observable<FichaResponse> | FichaResponse;
+
+  getFicha(request: GetFichaRequest): Promise<FichaResponse> | Observable<FichaResponse> | FichaResponse;
+
+  redeemFicha(
+    request: RedeemFichaRequest,
+  ): Promise<RedeemFichaResponse> | Observable<RedeemFichaResponse> | RedeemFichaResponse;
+
+  getCounterFicha(
+    request: GetCounterFichaRequest,
+  ): Promise<RedeemFichaResponse> | Observable<RedeemFichaResponse> | RedeemFichaResponse;
 }
 
 export function OrderServiceControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["createOrder", "getOrderById", "getEventTimeline"];
+    const grpcMethods: string[] = [
+      "createOrder",
+      "getOrderById",
+      "getEventTimeline",
+      "createFicha",
+      "getFicha",
+      "redeemFicha",
+      "getCounterFicha",
+    ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("OrderService", method)(constructor.prototype[method], method, descriptor);
@@ -909,12 +1691,53 @@ export const OrderServiceService = {
       Buffer.from(GetEventTimelineResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GetEventTimelineResponse => GetEventTimelineResponse.decode(value),
   },
+  createFicha: {
+    path: "/tap.order.v1.OrderService/CreateFicha" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: CreateFichaRequest): Buffer => Buffer.from(CreateFichaRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): CreateFichaRequest => CreateFichaRequest.decode(value),
+    responseSerialize: (value: FichaResponse): Buffer => Buffer.from(FichaResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): FichaResponse => FichaResponse.decode(value),
+  },
+  getFicha: {
+    path: "/tap.order.v1.OrderService/GetFicha" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetFichaRequest): Buffer => Buffer.from(GetFichaRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetFichaRequest => GetFichaRequest.decode(value),
+    responseSerialize: (value: FichaResponse): Buffer => Buffer.from(FichaResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): FichaResponse => FichaResponse.decode(value),
+  },
+  redeemFicha: {
+    path: "/tap.order.v1.OrderService/RedeemFicha" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: RedeemFichaRequest): Buffer => Buffer.from(RedeemFichaRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): RedeemFichaRequest => RedeemFichaRequest.decode(value),
+    responseSerialize: (value: RedeemFichaResponse): Buffer => Buffer.from(RedeemFichaResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): RedeemFichaResponse => RedeemFichaResponse.decode(value),
+  },
+  getCounterFicha: {
+    path: "/tap.order.v1.OrderService/GetCounterFicha" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetCounterFichaRequest): Buffer =>
+      Buffer.from(GetCounterFichaRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetCounterFichaRequest => GetCounterFichaRequest.decode(value),
+    responseSerialize: (value: RedeemFichaResponse): Buffer => Buffer.from(RedeemFichaResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): RedeemFichaResponse => RedeemFichaResponse.decode(value),
+  },
 } as const;
 
 export interface OrderServiceServer extends UntypedServiceImplementation {
   createOrder: handleUnaryCall<CreateOrderRequest, CreatedOrderResponse>;
   getOrderById: handleUnaryCall<GetOrderByIdRequest, OrderResponse>;
   getEventTimeline: handleUnaryCall<GetEventTimelineRequest, GetEventTimelineResponse>;
+  createFicha: handleUnaryCall<CreateFichaRequest, FichaResponse>;
+  getFicha: handleUnaryCall<GetFichaRequest, FichaResponse>;
+  redeemFicha: handleUnaryCall<RedeemFichaRequest, RedeemFichaResponse>;
+  getCounterFicha: handleUnaryCall<GetCounterFichaRequest, RedeemFichaResponse>;
 }
 
 export interface MessageFns<T> {
