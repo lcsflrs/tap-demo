@@ -18,7 +18,8 @@
     "prisma:validate": "prisma validate",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
-    "test:watch": "bun test --watch"
+    "test:watch": "bun test --watch",
+    "wallet:credit": "bun src/@core/wallet-credit.cli.ts"
   },
   "dependencies": {
     "@tap/contracts": "workspace:*",
