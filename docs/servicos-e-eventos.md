@@ -51,7 +51,7 @@ flowchart LR
 
 | Plano | Protocolo | Uso |
 |-------|-----------|-----|
-| **Commands / queries (BFF)** | GraphQL no api-gateway → gRPC no order (`:50052`), auth (`:50053`), payment (`:50054`) e inventory (`:50056`, só leitura) | Pedidos; login; wallet/cartão; catálogo da loja |
+| **Commands / queries (BFF)** | GraphQL no api-gateway → gRPC no order (`:50052`), auth (`:50053`), payment (`:50054`) e inventory (`:50056`, só leitura) | Pedidos e fichas (ADR-016); login; wallet/cartão; catálogo da loja |
 | **Health / dev no order** | GraphQL HTTP `:4002` | Health poll do `realtime`; Playground local |
 | **Eventos de domínio** | RabbitMQ topic exchange | Saga, integração entre bounded contexts, monitor em tempo real |
 
@@ -67,8 +67,8 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 | Serviço | Porta | Schema PG | Papel | Padrão arquitetural |
 |---------|-------|-----------|-------|---------------------|
 | **webclient** | 5173 (Vite) | — | UI React. Cadastro de pedidos + monitor de eventos em tempo real | SPA |
-| **api-gateway** | 4001 | — | BFF GraphQL. Delega ao `order` (`:50052`), `auth` (`:50053`) e `payment` (`:50054`) via gRPC. Sem DB, sem broker | BFF |
-| **order** | 4002 (+ gRPC 50052) | `orders` | **Orquestrador da saga.** Cria pedidos, emite comandos `order.*-requested` e reage a fatos dos participantes. Expõe gRPC para o BFF e GraphQL para health/dev | DDD + CQRS + Outbox |
+| **api-gateway** | 4001 | — | BFF GraphQL. Delega ao `order` (`:50052`), `auth` (`:50053`) e `payment` (`:50054`) via gRPC e lê o catálogo do `inventory` (`:50056`). Sem DB, sem broker | BFF |
+| **order** | 4002 (+ gRPC 50052) | `orders` | **Orquestrador da saga.** Cria fichas e pedidos (a leitura da ficha cria o pedido, ADR-016), emite comandos `order.*-requested` e reage a fatos dos participantes. Expõe gRPC para o BFF e GraphQL para health/dev | DDD + CQRS + Outbox |
 | **payment** | 4003 (+ gRPC 50054) | `payment` | Saga: consome `order.payment-requested`, emite `payment.approved` / `payment.failed`. Wallet síncrono (cartão/preferência) via gRPC (ADR-008) | DDD + CQRS + Outbox + gRPC sync |
 | **auth** | 4006 (+ gRPC 50053) | `auth` | Identity síncrono (OTP email + Google). Sem RabbitMQ/outbox (ADR-007) | CQRS + gRPC sync |
 | **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, reserva, confirma e libera contra o saldo real por (loja, produto) e aceita ajuste de estoque (ADR-014); falha sorteada só com `INVENTORY_SIMULATE_FAILURE_RATE` | DDD + CQRS + Outbox |
