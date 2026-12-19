@@ -18,6 +18,7 @@ import {
 import { CardTokenizationGateway } from 'src/domain/repositories/card-tokenization.gateway';
 import { PaymentRepository } from 'src/domain/repositories/payment.repository';
 import { WalletRepository } from 'src/domain/repositories/wallet.repository';
+import { WalletLedger } from 'src/domain/repositories/wallet-ledger';
 import { IopayCardTokenizationGateway } from './iopay/iopay-card-tokenization.gateway';
 import { PaymentGateway } from 'src/domain/repositories/payment.gateway';
 import {
@@ -27,6 +28,7 @@ import {
 } from './payment-gateway/fake-payment.gateway';
 import { PaymentPrismaRepository } from './repositories/payment-prisma.repository';
 import { WalletPrismaRepository } from './repositories/wallet-prisma.repository';
+import { WalletLedgerPrismaRepository } from './repositories/wallet-ledger-prisma.repository';
 import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
 
 @Module({
@@ -64,6 +66,8 @@ import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
     PrismaProcessedInboundEventRepository,
     { provide: PaymentRepository, useExisting: PaymentPrismaRepository },
     { provide: WalletRepository, useExisting: WalletPrismaRepository },
+    WalletLedgerPrismaRepository,
+    { provide: WalletLedger, useExisting: WalletLedgerPrismaRepository },
     { provide: DomainEventStore, useExisting: PrismaDomainEventStore },
     { provide: Outbox, useExisting: PrismaOutbox },
     {
@@ -76,6 +80,7 @@ import { PaymentPrismaModule } from './prisma/prisma-kernel.module';
     RabbitmqModule,
     PaymentRepository,
     WalletRepository,
+    WalletLedger,
     CardTokenizationGateway,
     PaymentGateway,
     DomainEventStore,

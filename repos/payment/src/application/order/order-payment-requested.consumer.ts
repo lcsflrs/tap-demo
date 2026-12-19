@@ -1,6 +1,6 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
-import type { SagaCommandPayload } from 'src/domain/events/saga-command.payload';
+import type { PaymentRequestedPayload } from 'src/domain/events/saga-command.payload';
 import { ORDER_PAYMENT_REQUESTED_ROUTING_KEY } from 'src/domain/events/routing-keys';
 import {
   PoisonMessageError,
@@ -23,7 +23,7 @@ export class OrderPaymentRequestedConsumer implements OnModuleInit {
       QUEUE,
       [ORDER_PAYMENT_REQUESTED_ROUTING_KEY],
       async (msg) => {
-        const envelope = parseDomainEventEnvelope<SagaCommandPayload>(msg);
+        const envelope = parseDomainEventEnvelope<PaymentRequestedPayload>(msg);
         if (
           !envelope ||
           envelope.eventType !== ORDER_PAYMENT_REQUESTED_ROUTING_KEY
@@ -40,6 +40,13 @@ export class OrderPaymentRequestedConsumer implements OnModuleInit {
             envelope.correlationId,
             envelope.eventId,
             envelope.eventId,
+            // Cru: o handler valida e recusa o malformado (ADR-017).
+            {
+              customerId: envelope.payload.customerId,
+              paymentMethod: envelope.payload.paymentMethod,
+              cardId: envelope.payload.cardId,
+              createdAt: envelope.payload.createdAt,
+            },
           ),
         );
       },
