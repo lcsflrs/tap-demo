@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { shownCard, shownPaymentMethod } from "./shown-payment-method";
+import {
+  projectedBalance,
+  shownCard,
+  shownPaymentMethod,
+} from "./shown-payment-method";
 
 describe("shownPaymentMethod (US-32)", () => {
   it("o método da ficha vence a preferência da wallet", () => {
@@ -26,5 +30,17 @@ describe("shownCard (US-32)", () => {
 
   it("cartão da ficha fora da lista não mostra o final de outro", () => {
     expect(shownCard(cards, "removido", cards[0])).toBeNull();
+  });
+});
+
+describe("projectedBalance (US-32)", () => {
+  it("projeta o saldo só enquanto a ficha espera a leitura", () => {
+    expect(projectedBalance(2000, 1500, "AWAITING_REDEEM")).toBe(500);
+  });
+
+  it("depois da leitura o saldo já é real: não desconta de novo", () => {
+    expect(projectedBalance(500, 1500, "REDEEMED")).toBeNull();
+    expect(projectedBalance(500, 1500, "EXPIRED")).toBeNull();
+    expect(projectedBalance(null, 1500, "AWAITING_REDEEM")).toBeNull();
   });
 });

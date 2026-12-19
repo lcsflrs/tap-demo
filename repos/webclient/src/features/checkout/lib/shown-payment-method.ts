@@ -1,4 +1,4 @@
-import type { PaymentMethod } from "@/features/ficha/model/types";
+import type { FichaStatus, PaymentMethod } from "@/features/ficha/model/types";
 
 /**
  * O que o checkout mostra: o método congelado na ficha (ADR-017). Ficha
@@ -24,4 +24,17 @@ export function shownCard<C extends { id: string }>(
 ): C | null {
   if (!fichaCardId) return current;
   return cards.find((c) => c.id === fichaCardId) ?? null;
+}
+
+/**
+ * "Saldo após leitura": só antes da leitura. Depois dela o payment já pode
+ * ter debitado (ADR-017) e descontar de novo mostraria saldo errado.
+ */
+export function projectedBalance(
+  balanceInCents: number | null,
+  totalInCents: number,
+  fichaStatus: FichaStatus,
+): number | null {
+  if (balanceInCents === null || fichaStatus !== "AWAITING_REDEEM") return null;
+  return balanceInCents - totalInCents;
 }

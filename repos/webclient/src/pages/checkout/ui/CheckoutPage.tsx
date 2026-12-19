@@ -71,7 +71,7 @@ export function CheckoutPage() {
 }
 
 function FichaView({ fichaId }: { fichaId: string }) {
-  const { ficha, state, stopped } = useFichaTracking(fichaId);
+  const { ficha, order, state, stopped } = useFichaTracking(fichaId);
   const defaultPaymentMethod = usePaymentStore((s) => s.defaultPaymentMethod);
   const getById = useCatalogStore((s) => s.getById);
   const clearSession = useAuthStore((s) => s.clearSession);
@@ -206,7 +206,11 @@ function FichaView({ fichaId }: { fichaId: string }) {
         {ficha ? (
           shownPaymentMethod(ficha.paymentMethod, defaultPaymentMethod) ===
           "balance" ? (
-            <PaymentInfoBalance totalInCents={ficha.totalInCents} />
+            <PaymentInfoBalance
+              totalInCents={ficha.totalInCents}
+              fichaStatus={ficha.status}
+              orderStatus={order?.status ?? null}
+            />
           ) : (
             <PaymentInfoCard
               totalInCents={ficha.totalInCents}
