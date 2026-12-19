@@ -38,17 +38,6 @@ export type CardData = {
   authenticated: boolean;
 };
 
-export type CreateOrderRequest = {
-  shopProductList: Array<{ shopProductId: number; quantity: number }>;
-  shopId: number;
-  installments: number;
-};
-
-export type CreateOrderResponse = {
-  orderId: string | number;
-  jwtToken: string;
-};
-
 export type AddCardFormValues = {
   cardHolderName: string;
   cardNumber: string;

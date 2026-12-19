@@ -8,6 +8,8 @@ type CartState = {
   subtract: (productId: string) => void;
   remove: (productId: string) => void;
   clear: () => void;
+  /** Repõe o carrinho ("Tentar de novo" a partir da ficha). */
+  replace: (lines: CartLine[]) => void;
   quantityOf: (productId: string) => number;
   openCart: () => void;
   closeCart: () => void;
@@ -59,6 +61,15 @@ export const useCartStore = create<CartState>((set, get) => ({
     }),
 
   clear: () => set({ items: {}, isOpen: false }),
+
+  replace: (lines) =>
+    set({
+      items: Object.fromEntries(
+        lines
+          .filter((line) => line.quantity > 0)
+          .map((line) => [line.productId, { ...line }]),
+      ),
+    }),
 
   quantityOf: (productId) => get().items[productId]?.quantity ?? 0,
 

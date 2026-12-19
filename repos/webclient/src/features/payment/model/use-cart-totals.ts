@@ -2,7 +2,6 @@ import { useCatalogStore } from "@/entities/product/model/catalog.store";
 import { useCartStore } from "@/features/cart/model/cart.store";
 import { parseBrlToCents } from "@/features/cart/lib/money";
 import { usePaymentStore } from "@/features/payment/model/payment.store";
-import { toLegacyShopProductList } from "@/features/payment/lib/legacy-shop-product-list";
 import { formatCents, getMoneyFormatted } from "@/shared/lib/format";
 import {
   getInterestValue,
@@ -48,8 +47,6 @@ export function useCartTotals() {
     ),
     getInstallmentsPrices: (n: number) =>
       getMoneyFormatted(getTotalByInstallments(totalProductsPrice, n) / n),
-    /** Null quando há produto do catálogo do inventory (ADR-015). */
-    shopProductList: toLegacyShopProductList(lines),
     spct: lines.map((line) => ({
       pId: line.productId,
       qtt: line.quantity,

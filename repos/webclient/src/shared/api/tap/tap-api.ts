@@ -3,8 +3,6 @@ import { authHeaders, tapApiClient } from "./client";
 import type {
   AddCardFormValues,
   CardData,
-  CreateOrderRequest,
-  CreateOrderResponse,
   PixTransaction,
   SignInGoogleContent,
   WalletInfo,
@@ -80,16 +78,6 @@ export const tapApi = {
     await tapApiClient.post("/customer/set-default-payment", body, {
       headers: authHeaders(token),
     });
-  },
-
-  async createOrder(
-    token: string,
-    body: CreateOrderRequest,
-  ): Promise<CreateOrderResponse> {
-    const { data } = await tapApiClient.post("/customer/create-order", body, {
-      headers: authHeaders(token),
-    });
-    return unwrap(data) as CreateOrderResponse;
   },
 
   async fetchSpecialToken(token: string): Promise<string> {
