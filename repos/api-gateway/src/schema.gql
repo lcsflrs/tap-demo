@@ -40,6 +40,33 @@ type CardTokenizationSession {
   tokenizeUrl: String!
 }
 
+type CatalogCategory {
+  id: String!
+  title: String!
+}
+
+type CatalogProduct {
+  """Categoria do produto; nulo quando não tem"""
+  categoryId: String
+
+  """
+  Ex.: "Lata"
+  """
+  containerType: String
+
+  """
+  Ex.: "350 ml"
+  """
+  dosage: String
+  name: String!
+
+  """Preço da oferta na loja"""
+  priceInCents: Int!
+
+  """Id do produto no catálogo; vai no createOrder"""
+  productId: String!
+}
+
 input CreateOrderInput {
   customerId: Int @deprecated(reason: "O dono do pedido vem do token de acesso")
 
@@ -208,6 +235,9 @@ type Query {
   """Delega busca de pedido ao order"""
   orderById(id: String!): OrderModel!
 
+  """Catálogo da loja: ofertas ativas com categoria e preço"""
+  shopCatalog(shopId: Int!): ShopCatalog!
+
   """Saldo (v1 = 0) e preferência de pagamento"""
   walletInfo: WalletInfo!
 }
@@ -230,6 +260,14 @@ input SetDefaultPaymentMethodInput {
 type SetDefaultPaymentMethodPayload {
   defaultCardId: String
   paymentMethod: DefaultPaymentMethod!
+}
+
+type ShopCatalog {
+  """Categorias usadas pelos produtos, em ordem de exibição"""
+  categories: [CatalogCategory!]!
+
+  """Ofertas ativas da loja, em ordem de exibição"""
+  products: [CatalogProduct!]!
 }
 
 input ShopProductInput {

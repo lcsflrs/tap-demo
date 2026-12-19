@@ -5,6 +5,7 @@ import {
 } from '@nestjs/microservices';
 import {
   resolveAuthProtoPath,
+  resolveInventoryProtoPath,
   resolveOrderProtoPath,
   resolvePaymentProtoPath,
 } from '@tap/contracts/proto-path';
@@ -12,6 +13,8 @@ import {
 const ORDER_GRPC_URL = process.env.ORDER_GRPC_URL ?? 'localhost:50052';
 const AUTH_GRPC_URL = process.env.AUTH_GRPC_URL ?? 'localhost:50053';
 const PAYMENT_GRPC_URL = process.env.PAYMENT_GRPC_URL ?? 'localhost:50054';
+// Catálogo da loja, só leitura (ADR-015).
+const INVENTORY_GRPC_URL = process.env.INVENTORY_GRPC_URL ?? '127.0.0.1:50056';
 
 @Module({
   imports: [
@@ -43,6 +46,16 @@ const PAYMENT_GRPC_URL = process.env.PAYMENT_GRPC_URL ?? 'localhost:50054';
           package: 'tap.payment.v1',
           protoPath: resolvePaymentProtoPath(),
           url: PAYMENT_GRPC_URL,
+          loader: { keepCase: false, enums: String },
+        },
+      },
+      {
+        name: 'INVENTORY_GRPC',
+        transport: Transport.GRPC,
+        options: {
+          package: 'tap.inventory.v1',
+          protoPath: resolveInventoryProtoPath(),
+          url: INVENTORY_GRPC_URL,
           loader: { keepCase: false, enums: String },
         },
       },
