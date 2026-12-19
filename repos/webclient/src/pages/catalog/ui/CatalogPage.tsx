@@ -71,8 +71,9 @@ export function CatalogPage({ id, search }: CatalogPageProps) {
 
     if (!session?.status) return;
 
-    if (session.status === "ready" && !isEmpty) {
-      openPayment();
+    if (session.status === "ready") {
+      // Login concluído: com carrinho segue para o pagamento; vazio, fica.
+      if (!isEmpty) openPayment();
       return;
     }
     openSignIn();
