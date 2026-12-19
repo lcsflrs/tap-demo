@@ -2,7 +2,8 @@
  * Smoke test for @tap/contracts gRPC wiring (US-08).
  * Requires order (:50052), inventory (gRPC :50056) and api-gateway (:4001)
  * running, and the demo catalog seeded (`bun run db:seed`, US-22).
- * O gateway exige JWT (US-21): o script assina tokens de teste com
+ * O gateway exige JWT (US-21): o script assina tokens de teste (um deles
+ * com o claim operator, ADR-016) com
  * AUTH_JWT_SECRET (mesmo fallback de dev do auth) para os clientes A e B.
  */
 import { createHmac } from 'node:crypto';
@@ -27,6 +28,7 @@ const AUTH_JWT_SECRET =
   process.env.AUTH_JWT_SECRET ?? 'dev-auth-jwt-secret-change-me';
 const CUSTOMER_A = 1;
 const CUSTOMER_B = 2;
+const OPERATOR = 3;
 
 /** JWT HS256 com as claims que o GatewayJwtService confere. */
 function tokenFor(customerId) {
@@ -35,12 +37,41 @@ function tokenFor(customerId) {
     iss: 'tap-auth',
     sub: String(customerId),
     exp: Math.floor(Date.now() / 1000) + 300,
+    // Claim de operador do balcão (ADR-016), só no token do OPERATOR.
+    ...(customerId === OPERATOR ? { operator: true } : {}),
   })}`;
   const sig = createHmac('sha256', AUTH_JWT_SECRET)
     .update(data)
     .digest('base64url');
   return `${data}.${sig}`;
 }
+
+const CREATE_FICHA_MUTATION = `
+  mutation CreateFicha($input: CreateFichaInput!) {
+    createFicha(input: $input) { id code status totalInCents orderId }
+  }
+`;
+
+const FICHA_QUERY = `
+  query Ficha($id: String!) {
+    ficha(id: $id) { id status orderId correlationId }
+  }
+`;
+
+const REDEEM_FICHA_MUTATION = `
+  mutation RedeemFicha($input: RedeemFichaInput!) {
+    redeemFicha(input: $input) {
+      fichaId orderId correlationId totalInCents alreadyRedeemed orderStatus
+      items { productId quantity }
+    }
+  }
+`;
+
+const COUNTER_FICHA_QUERY = `
+  query CounterFicha($input: RedeemFichaInput!) {
+    counterFicha(input: $input) { orderId orderStatus items { productId quantity } }
+  }
+`;
 
 const CREATE_ORDER_MUTATION = `
   mutation CreateOrder($input: CreateOrderInput!) {
@@ -231,6 +262,100 @@ async function main() {
     throw new Error('eventTimeline de B sobre o fluxo de A deveria ser vazio');
   }
   console.log('==> US-21: sem token, pedido e fluxo alheios negados OK');
+
+  // US-30b (ADR-016): ficha do checkout e leitura pelo operador.
+  const fichaInput = {
+    shopId: 1,
+    installments: 1,
+    idempotencyKey: `smoke-${Date.now()}`,
+    items: [{ productId: 'demo-brahma-350', quantity: 2 }],
+  };
+  const { createFicha: ficha } = await graphqlRequest(CREATE_FICHA_MUTATION, {
+    input: fichaInput,
+  });
+  if (ficha.status !== 'AWAITING_REDEEM' || ficha.totalInCents !== 1100) {
+    throw new Error(`ficha inesperada: ${JSON.stringify(ficha)}`);
+  }
+  const { createFicha: again } = await graphqlRequest(CREATE_FICHA_MUTATION, {
+    input: fichaInput,
+  });
+  if (again.id !== ficha.id) {
+    throw new Error('a mesma chave deveria devolver a mesma ficha');
+  }
+  const naoOperador = await graphqlRaw(
+    REDEEM_FICHA_MUTATION,
+    { input: { code: ficha.code, shopId: 1 } },
+    CUSTOMER_B,
+  );
+  if (naoOperador.errors?.[0]?.extensions?.code !== 'FORBIDDEN') {
+    throw new Error('redeemFicha sem o claim operator deveria ser FORBIDDEN');
+  }
+  const naoLida = await graphqlRaw(
+    COUNTER_FICHA_QUERY,
+    { input: { code: ficha.code, shopId: 1 } },
+    OPERATOR,
+  );
+  if (naoLida.errors?.[0]?.extensions?.code !== 'FICHA_NOT_REDEEMED') {
+    throw new Error(`consulta antes da leitura: ${JSON.stringify(naoLida.errors)}`);
+  }
+  const outraLoja = await graphqlRaw(
+    REDEEM_FICHA_MUTATION,
+    { input: { code: ficha.code, shopId: 2 } },
+    OPERATOR,
+  );
+  if (outraLoja.errors?.[0]?.extensions?.code !== 'FICHA_WRONG_SHOP') {
+    throw new Error(`leitura em outra loja: ${JSON.stringify(outraLoja.errors)}`);
+  }
+  const { redeemFicha: lida } = await graphqlRequest(
+    REDEEM_FICHA_MUTATION,
+    { input: { code: ficha.code.toLowerCase(), shopId: 1 } },
+    OPERATOR,
+  );
+  const { redeemFicha: relida } = await graphqlRequest(
+    REDEEM_FICHA_MUTATION,
+    { input: { code: ficha.code, shopId: 1 } },
+    OPERATOR,
+  );
+  if (lida.alreadyRedeemed || !relida.alreadyRedeemed || relida.orderId !== lida.orderId) {
+    throw new Error(`leitura repetida: ${JSON.stringify([lida, relida])}`);
+  }
+  // O balcão vê o que entregar e acompanha o pedido sem ler de novo.
+  const entregar = JSON.stringify([{ productId: 'demo-brahma-350', quantity: 2 }]);
+  if (JSON.stringify(lida.items) !== entregar || !lida.orderStatus) {
+    throw new Error(`leitura sem itens ou estado: ${JSON.stringify(lida)}`);
+  }
+  const { counterFicha: balcao } = await graphqlRequest(
+    COUNTER_FICHA_QUERY,
+    { input: { code: ficha.code, shopId: 1 } },
+    OPERATOR,
+  );
+  if (balcao.orderId !== lida.orderId || JSON.stringify(balcao.items) !== entregar) {
+    throw new Error(`consulta do balcão: ${JSON.stringify(balcao)}`);
+  }
+  const balcaoCliente = await graphqlRaw(
+    COUNTER_FICHA_QUERY,
+    { input: { code: ficha.code, shopId: 1 } },
+    CUSTOMER_A,
+  );
+  if (balcaoCliente.errors?.[0]?.extensions?.code !== 'FORBIDDEN') {
+    throw new Error('counterFicha sem o claim operator deveria ser FORBIDDEN');
+  }
+  // O pedido é do cliente da ficha, não do operador.
+  const { orderById: pedido } = await graphqlRequest(ORDER_BY_ID_QUERY, {
+    id: lida.orderId,
+  });
+  if (pedido.totalInCents !== 1100) {
+    throw new Error(`pedido da ficha: ${JSON.stringify(pedido)}`);
+  }
+  const { ficha: depois } = await graphqlRequest(FICHA_QUERY, { id: ficha.id });
+  if (depois.status !== 'REDEEMED' || depois.orderId !== lida.orderId || depois.correlationId !== lida.correlationId) {
+    throw new Error(`ficha depois da leitura: ${JSON.stringify(depois)}`);
+  }
+  const fichaAlheia = await graphqlRaw(FICHA_QUERY, { id: ficha.id }, CUSTOMER_B);
+  if (fichaAlheia.errors?.[0]?.extensions?.code !== 'FICHA_NOT_FOUND') {
+    throw new Error('ficha de A lida por B deveria ser FICHA_NOT_FOUND');
+  }
+  console.log('==> US-30b: ficha, leitura pelo operador e recusas OK');
 
   console.log('\n✓ smoke-grpc-contracts passed');
 }

@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { GqlArgumentsHost, GqlExceptionFilter } from '@nestjs/graphql';
+import { GraphQLError } from 'graphql';
 
 /**
  * Catches every unhandled exception across the GraphQL pipeline.
@@ -24,6 +25,10 @@ export class AllExceptionsFilter implements GqlExceptionFilter {
 
   catch(exception: unknown, host: ArgumentsHost): never {
     if (exception instanceof HttpException) {
+      throw exception;
+    }
+    // Já classificado com `extensions.code` estável (ficha, ADR-016).
+    if (exception instanceof GraphQLError) {
       throw exception;
     }
 

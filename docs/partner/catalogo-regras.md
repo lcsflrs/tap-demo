@@ -437,7 +437,7 @@ Conjunto fechado na rodada 3 (D3). Nenhuma pergunta aberta.
 - **Então:** Ficha existe; cobrança ainda não
 - **Agregado alvo:** Ficha (`order`)
 - **Sugestão:** fica (já decidido); partner não implementa
-- **Decisão:** —
+- **Decisão:** US-30b / [ADR-016](../adr/ADR-016-ficha-no-order-e-leitura-pelo-operador.md): a Ficha é agregado do `order`, congela itens e preço e vale 24 h; o QR codifica um `code` de 8 caracteres, não o `orderId`.
 - **Pergunta:** —
 
 ### R-054 — Gerar ficha da festa não cobra e não exige Ticket
@@ -458,7 +458,7 @@ Conjunto fechado na rodada 3 (D3). Nenhuma pergunta aberta.
 - **Então:** Ficha vira Order pago (já decidido: Order nasce na leitura)
 - **Agregado alvo:** Order + payment
 - **Sugestão:** não fica no partner
-- **Decisão:** —
+- **Decisão:** US-30b / [ADR-016](../adr/ADR-016-ficha-no-order-e-leitura-pelo-operador.md): a leitura cria o `Order` e dispara a saga. Até o roster do `partner`, o leitor é um operador do claim interino do `auth`, e "mesmo shop" é só guarda de balcão (`shopId` informado na leitura).
 - **Pergunta:** —
 
 ### R-056 — Ler QR da festa cobra no PaymentToken

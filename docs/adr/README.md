@@ -21,6 +21,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-013](./ADR-013-autenticacao-e-escopo-no-realtime.md) | JWT no handshake, escopo por dono e monitor por flag no `realtime` | Aceito |
 | [ADR-014](./ADR-014-estoque-real-no-inventory.md) | Estoque por `(shopId, productId)` com reserva tudo ou nada, lock ordenado e ajuste por mutation com token | Aceito |
 | [ADR-015](./ADR-015-compra-do-webclient-pelo-eda.md) | Compra do webclient migra para o EDA: catálogo do `inventory` pelo gateway e QR lido no balcão vira pedido | Aceito |
+| [ADR-016](./ADR-016-ficha-no-order-e-leitura-pelo-operador.md) | Ficha no `order` com preço congelado; a leitura pelo operador (claim interino do `auth`) cria o pedido | Aceito |
 
 ## Como registrar uma nova decisão
 

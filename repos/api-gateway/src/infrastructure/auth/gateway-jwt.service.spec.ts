@@ -5,13 +5,14 @@ import { GatewayJwtService } from './gateway-jwt.service';
 
 const SECRET = 'jwt-spec-secret';
 
-function tokenWithSub(sub: string): string {
+function tokenWithSub(sub: string, extra: object = {}): string {
   const enc = (v: object) =>
     Buffer.from(JSON.stringify(v)).toString('base64url');
   const data = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc({
     iss: 'tap-auth',
     sub,
     exp: Math.floor(Date.now() / 1000) + 60,
+    ...extra,
   })}`;
   const sig = createHmac('sha256', SECRET).update(data).digest('base64url');
   return `${data}.${sig}`;
@@ -43,4 +44,23 @@ describe('GatewayJwtService — sub como id de cliente', () => {
       );
     },
   );
+});
+
+describe('GatewayJwtService — claim operator (US-30b, ADR-016)', () => {
+  it('só operator === true vale', () => {
+    const previous = process.env.AUTH_JWT_SECRET;
+    process.env.AUTH_JWT_SECRET = SECRET;
+    try {
+      const jwt = new GatewayJwtService();
+      const operator = (extra: object) =>
+        jwt.verify(tokenWithSub('7', extra)).operator;
+      expect(operator({ operator: true })).toBe(true);
+      expect(operator({})).toBe(false);
+      expect(operator({ operator: 'true' })).toBe(false);
+      expect(operator({ operator: 1 })).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env.AUTH_JWT_SECRET;
+      else process.env.AUTH_JWT_SECRET = previous;
+    }
+  });
 });

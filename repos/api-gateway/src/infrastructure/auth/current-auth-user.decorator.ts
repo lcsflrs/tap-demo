@@ -9,6 +9,7 @@ export type GatewayAuthUser = {
   customerId: number;
   email: string;
   name: string;
+  operator: boolean;
 };
 
 export const CurrentAuthUser = createParamDecorator(
@@ -25,6 +26,7 @@ export const CurrentAuthUser = createParamDecorator(
       customerId,
       email: req.user?.email ?? '',
       name: req.user?.name ?? '',
+      operator: req.user?.operator === true,
     };
   },
 );

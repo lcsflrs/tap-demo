@@ -43,9 +43,50 @@ model Order {
 
   items         OrderItem[]
   domainEvents  OrderDomainEvent[]
+  ficha         Ficha?
 
   @@unique([customerId, idempotencyKey])
   @@index([status, sagaStepChangedAt])
+  @@schema("orders")
+}
+
+/// Ficha do checkout (ADR-016): congela itens e preço; a leitura no balcão
+/// cria o Order. "Lida" = redeemedAt preenchido (CHECK na migration: os três
+/// campos de leitura juntos).
+model Ficha {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  customerId     String
+  shopId         Int
+  installments   Int       @default(1)
+  idempotencyKey String
+  requestHash    String
+  totalInCents   Int
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+  redeemedAt     DateTime?
+  redeemedBy     String?
+  orderId        String?   @unique
+
+  items FichaItem[]
+  order Order?      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([customerId, idempotencyKey])
+  @@index([customerId, createdAt])
+  @@schema("orders")
+}
+
+model FichaItem {
+  id               String @id @default(uuid())
+  fichaId          String
+  productId        String
+  productName      String
+  quantity         Int
+  unitPriceInCents Int
+
+  ficha Ficha @relation(fields: [fichaId], references: [id], onDelete: Cascade)
+
+  @@index([fichaId])
   @@schema("orders")
 }
 

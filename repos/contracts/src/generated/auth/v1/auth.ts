@@ -83,7 +83,11 @@ export interface AuthUser {
   id: number;
   name: string;
   email: string;
-  image?: string | undefined;
+  image?:
+    | string
+    | undefined;
+  /** Operador do balcão (ADR-016): pode ler fichas. O JWT traz o mesmo claim. */
+  operator: boolean;
 }
 
 export interface SignInResponse {
@@ -289,7 +293,7 @@ export const SignInGoogleRequest: MessageFns<SignInGoogleRequest> = {
 };
 
 function createBaseAuthUser(): AuthUser {
-  return { id: 0, name: "", email: "" };
+  return { id: 0, name: "", email: "", operator: false };
 }
 
 export const AuthUser: MessageFns<AuthUser> = {
@@ -305,6 +309,9 @@ export const AuthUser: MessageFns<AuthUser> = {
     }
     if (message.image !== undefined) {
       writer.uint32(34).string(message.image);
+    }
+    if (message.operator !== false) {
+      writer.uint32(40).bool(message.operator);
     }
     return writer;
   },
@@ -346,6 +353,14 @@ export const AuthUser: MessageFns<AuthUser> = {
           }
 
           message.image = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.operator = reader.bool();
           continue;
         }
       }

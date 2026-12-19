@@ -21,6 +21,9 @@ type AuthUser {
   id: Int!
   image: String
   name: String!
+
+  """Operador do balcão (ADR-016): pode ler fichas com redeemFicha"""
+  operator: Boolean!
 }
 
 """Status do cadastro do usuário autenticado"""
@@ -65,6 +68,16 @@ type CatalogProduct {
 
   """Id do produto no catálogo; vai no createOrder"""
   productId: String!
+}
+
+input CreateFichaInput {
+  """
+  Obrigatória: a mesma chave com o mesmo carrinho devolve a mesma ficha. Gere uma nova a cada tentativa de checkout.
+  """
+  idempotencyKey: String!
+  installments: Int! = 1
+  items: [FichaLineInput!]!
+  shopId: Int!
 }
 
 input CreateOrderInput {
@@ -133,6 +146,43 @@ type EventLogEntry {
   producer: String!
 }
 
+type Ficha {
+  """Código que o QR codifica"""
+  code: String!
+
+  """Fluxo da saga do pedido, para a subscription domainEvents"""
+  correlationId: String
+  expiresAt: DateTime!
+  id: String!
+  installments: Int!
+  items: [FichaItem!]!
+
+  """Pedido criado na leitura"""
+  orderId: String
+  shopId: Int!
+  status: FichaStatus!
+  totalInCents: Int!
+}
+
+type FichaItem {
+  productId: String!
+  productName: String!
+  quantity: Int!
+  unitPriceInCents: Int!
+}
+
+input FichaLineInput {
+  productId: String!
+  quantity: Int!
+}
+
+"""Estado da ficha do checkout (ADR-016)"""
+enum FichaStatus {
+  AWAITING_REDEEM
+  EXPIRED
+  REDEEMED
+}
+
 type Health {
   checkedAt: DateTime!
   dependencies: [HealthDependency!]!
@@ -170,8 +220,18 @@ type Mutation {
   """Marca o cartão como autenticado (stub no v1)"""
   authenticateCard(input: AuthenticateCardInput!): [CreditCard!]!
 
+  """
+  Gera a ficha do checkout com itens e preço congelados; o dono é o do token
+  """
+  createFicha(input: CreateFichaInput!): Ficha!
+
   """Delega a criação do pedido ao serviço order, que publica order.created"""
   createOrder(input: CreateOrderInput!): CreatedOrder!
+
+  """
+  Leitura no balcão: cria o pedido e dispara a saga. Só operador (claim operator).
+  """
+  redeemFicha(input: RedeemFichaInput!): RedeemedFicha!
 
   """Solicita código OTP por email (delega ao auth)"""
   requestEmailOtp(input: RequestEmailOtpInput!): RequestEmailOtpPayload!
@@ -218,6 +278,11 @@ type Query {
   """Special-token IOPay do seller para o browser tokenizar o cartão"""
   cardTokenizationSession: CardTokenizationSession!
 
+  """
+  Consulta do balcão, só leitura: itens e estado do pedido de uma ficha lida. Só operador.
+  """
+  counterFicha(input: RedeemFichaInput!): RedeemedFicha!
+
   """Lista cartões salvos do cliente autenticado"""
   creditCards: CreditCardsPayload!
 
@@ -228,6 +293,9 @@ type Query {
   Lista eventos do fluxo em ordem cronológica, delegando ao serviço order
   """
   eventTimeline(correlationId: String!): [EventLogEntry!]!
+
+  """Ficha do próprio cliente"""
+  ficha(id: String!): Ficha!
 
   """Health check do serviço"""
   health: Health!
@@ -240,6 +308,33 @@ type Query {
 
   """Saldo (v1 = 0) e preferência de pagamento"""
   walletInfo: WalletInfo!
+}
+
+input RedeemFichaInput {
+  """Código lido do QR ou digitado (8 caracteres)"""
+  code: String!
+
+  """Loja do balcão: ficha de outra loja é recusada"""
+  shopId: Int!
+}
+
+type RedeemedFicha {
+  """
+  A ficha já tinha sido lida: é o mesmo pedido. Em counterFicha é sempre true
+  """
+  alreadyRedeemed: Boolean!
+  correlationId: String!
+  failurePhase: OrderFailurePhase
+  failureReason: String
+  fichaId: String!
+
+  """O que o balcão entrega"""
+  items: [FichaItem!]!
+  orderId: String!
+
+  """Estado do pedido agora: entregar só em COMPLETED"""
+  orderStatus: OrderStatus!
+  totalInCents: Int!
 }
 
 input RequestEmailOtpInput {

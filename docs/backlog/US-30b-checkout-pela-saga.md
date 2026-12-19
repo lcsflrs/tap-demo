@@ -31,10 +31,16 @@
 4. Saem o `create-order` legado, o `socket.io-client` e o `purchaseHistory` no `localStorage`.
 5. Infraestrutura de teste do webclient (`bun test`) e testes do hook de criação e do mapeamento de estados.
 
-### A decidir no início
+### Decidido no início ([ADR-016](../adr/ADR-016-ficha-no-order-e-leitura-pelo-operador.md))
 
-- Quem lê o QR (operador do Bar no `partner`, ADR-009?) e com qual permissão.
-- Onde a ficha vive (`order`, ADR-009 põe Ficha/Order no `order`) e quanto tempo vale.
+- Quem lê o QR é o operador do Bar. Até o roster do `partner` (P-04/P-05), a permissão vem de `OPERATOR_EMAILS` no `auth`, que emite o claim `operator` (token de 12 h).
+- A ficha vive no `order`, congela o preço do checkout e vale 24 h.
+- A tela de balcão lê o QR pela câmera (`BarcodeDetector`) e aceita o código digitado.
+
+### Partes
+
+1. **Backend:** claim `operator` no `auth`; agregado `Ficha` e `CreateFicha` / `GetFicha` / `RedeemFicha` / `GetCounterFicha` no `order`; contratos; `createFicha`, `ficha`, `redeemFicha` e `counterFicha` no gateway.
+2. **Webclient:** tela da ficha com QR e acompanhamento da saga; tela de balcão; saem o `create-order` legado, o `socket.io-client` e o `purchaseHistory`.
 
 ---
 

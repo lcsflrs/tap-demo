@@ -37,6 +37,8 @@ message AuthUser {
   string name = 2;
   string email = 3;
   optional string image = 4;
+  // Operador do balcão (ADR-016): pode ler fichas. O JWT traz o mesmo claim.
+  bool operator = 5;
 }
 
 message SignInResponse {

@@ -215,7 +215,8 @@ Replay manual a partir da DLQ: [`docs/recipes/replay-da-dlq.md`](../../../docs/r
 - `OrderGrpcController` expõe `tap.order.v1.OrderService` na porta `ORDER_GRPC_URL` (padrão `:50052`).
 - Mesmo padrão dos resolvers GraphQL: delega a `CommandBus` / `QueryBus`.
 - Contrato em `repos/contracts/proto/order/v1/order.proto`.
-- `GrpcExceptionFilter` traduz `BadRequestException` / `NotFoundException` para status gRPC, e `ServiceUnavailableException` para `UNAVAILABLE` (catálogo fora, US-22).
+- `GrpcExceptionFilter` traduz `BadRequestException` / `NotFoundException` para status gRPC, `ServiceUnavailableException` para `UNAVAILABLE` (catálogo fora, US-22) e `PreconditionFailedException` para `FAILED_PRECONDITION` (ficha expirada ou de outra loja, US-30b).
+- **Ficha (ADR-016).** `CreateFicha` (dono do JWT, `idempotency_key` obrigatória), `GetFicha` (só o dono; de outro cliente responde o mesmo `NOT_FOUND`) e `RedeemFicha` (o gateway só chama com o claim `operator`; recebe o `code`, o `shop_id` do balcão e o `operator_subject`; devolve os itens e o estado do pedido). `GetCounterFicha` (operador, só leitura) devolve a mesma resposta para o balcão acompanhar o pedido. Motivos de recusa vão na mensagem como código: `FICHA_NOT_FOUND`, `FICHA_EXPIRED`, `FICHA_WRONG_SHOP`, `FICHA_NOT_REDEEMED`.
 - **Cliente do catálogo (ADR-011).** `InventoryCatalogClient` (`infrastructure/clients/`) implementa a porta `ProductCatalog`. Usa `ClientsModule` com o token `INVENTORY_GRPC`, `tap.inventory.v1` e `INVENTORY_GRPC_URL` (default `127.0.0.1:50056`), com timeout `INVENTORY_GRPC_TIMEOUT_MS` (default 2000).
   - Qualquer erro do `inventory` vira `ServiceUnavailableException('product catalog unavailable')`, sem repassar a mensagem crua.
   - É a única chamada síncrona do `order` a outro serviço de domínio, e só de leitura.

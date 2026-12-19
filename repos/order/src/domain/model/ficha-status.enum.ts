@@ -1,0 +1,5 @@
+export enum FichaStatus {
+  AWAITING_REDEEM = 'AWAITING_REDEEM',
+  REDEEMED = 'REDEEMED',
+  EXPIRED = 'EXPIRED',
+}

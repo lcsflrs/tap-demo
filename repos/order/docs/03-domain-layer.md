@@ -81,6 +81,7 @@ Usado em `Order.fromJSON(json: ToJSON<Order>)` para garantir contrato ida/volta.
 4. **Getters expõem o mínimo necessário.** Campos ficam `private readonly` com prefixo `_`.
 5. **`toJSON()` define o contrato serializado** (usado pelo mapper Prisma e pelo `fromJSON`).
 6. **Eventos pendentes são drenados por `pullDomainEvents()`**, não diretamente por `getUncommittedEvents()`. O método deve copiar o array antes de `commit()` — `getUncommittedEvents()` retorna a referência interna.
+7. **Agregado sem eventos é exceção registrada.** `Ficha` ([ADR-016](../../../docs/adr/ADR-016-ficha-no-order-e-leitura-pelo-operador.md)) estende `AggregateRoot`, mas `create` não emite nada: nenhum consumidor precisa da criação, e a leitura publica o `order.created` do `Order` que ela cria. Valores não determinísticos (`code`, `now`) chegam do handler, como o `randomUUID` da factory do `Order`.
 
 ```87:98:repos/order/src/domain/model/order.aggregate.ts
   /**

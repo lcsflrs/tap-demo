@@ -16,7 +16,7 @@ O `realtime` liga uma fila com binding `#` e entrega cada evento do sistema a qu
    - `servicesHealth` por HTTP também exige o Bearer. Só a query `health` segue pública, porque é o alvo do poll entre serviços.
 2. **Dois modos em `domainEvents(scope)`.**
    - `MINE` (padrão): o servidor entrega só os eventos cujo dono é o `customerId` do token. Os filtros opcionais (`correlationId`, `eventTypes`, `producers`) só estreitam esse conjunto.
-   - `ALL` (monitor): stream completa, só com `REALTIME_MONITOR_ENABLED`. A flag é ligada por padrão em `development`/`test` e desligada fora; `true`/`false` explícitos sobrepõem. Desligada, a subscription responde com o código `MONITOR_DISABLED`. O JWT não tem papéis, por isso a flag é o único controle.
+   - `ALL` (monitor): stream completa, só com `REALTIME_MONITOR_ENABLED`. A flag é ligada por padrão em `development`/`test` e desligada fora; `true`/`false` explícitos sobrepõem. Desligada, a subscription responde com o código `MONITOR_DISABLED`. O JWT não tinha papéis, por isso a flag é o único controle. O claim `operator` do [ADR-016](./ADR-016-ficha-no-order-e-leitura-pelo-operador.md) só autoriza a leitura da ficha e não abre o monitor.
    - Como o cadastro por OTP é aberto, a flag ligada fora de dev equivale a stream pública, com payload completo, para qualquer pessoa que crie conta. Não ligue em ambiente exposto; o mesmo vale para `NODE_ENV=development` copiado do `.env.example`, que liga o monitor e aceita o segredo de exemplo.
 3. **Dono do evento por índice em memória.**
    - Dono = `payload.customerId`, quando existe; senão, o dono registrado para `payload.orderId`.
