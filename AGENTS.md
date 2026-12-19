@@ -13,7 +13,7 @@ repos/
 ├── contracts/        # Contratos protobuf compartilhados (@tap/contracts). Fonte: repos/contracts/proto/.
 ├── kernel/           # Scaffolding EDA compartilhado (@tap/kernel). Outbox, envelope, VOs, adapters Prisma/RabbitMQ.
 ├── order/            # Orquestrador da saga (porta 4002). GraphQL + CQRS + Outbox + Prisma. Emite comandos order.* e reage a fatos.
-├── payment/          # Saga (order.payment-requested) + wallet síncrono (gRPC :50054). Ver ADR-008.
+├── payment/          # Saga (order.payment-requested) + wallet síncrono (gRPC :50054). Ver ADR-008. Saldo da wallet debitado na saga: ADR-017.
 ├── inventory/        # Consome order.inventory-*-requested, emite inventory.reserved / confirmed / released / failed / stock-adjusted. Dono do catálogo (gRPC de leitura :50056, ADR-011) e do estoque por (loja, produto) (ADR-014).
 ├── partner/          # Operation + Bar (porta 4007; gRPC reservada :50055). Write-model híbrido, fora da saga de Order.
 ├── realtime/         # Fan-out de eventos para o webclient (WebSocket). JWT no handshake; cliente vê só os próprios eventos, monitor por flag (ADR-013).

@@ -159,7 +159,7 @@ filtrar por `eventId` se necessário.
 |-------------|------|--------|
 | `order.created` | Fato | Pedido criado (`CreateOrderHandler`) |
 | `order.inventory-reservation-requested` | Comando de integração | Saga inicia reserva de estoque |
-| `order.payment-requested` | Comando de integração | Estoque reservado → solicita pagamento |
+| `order.payment-requested` | Comando de integração | Estoque reservado → solicita pagamento. Leva `paymentMethod` (`BALANCE` \| `CARD`) e `cardId`, opcionais, vindos da ficha ([ADR-017](./adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md)) |
 | `order.inventory-confirmation-requested` | Comando de integração | Pagamento aprovado → confirma estoque |
 | `order.inventory-release-requested` | Comando de compensação | Pagamento falhou → libera estoque |
 | `order.completed` | Fato terminal | Saga concluída com sucesso |
@@ -170,10 +170,12 @@ filtrar por `eventId` se necessário.
 
 | Routing key | Tipo | Quando |
 |-------------|------|--------|
-| `payment.approved` | Fato | Gateway aprovou (simulador: ~80%, estável por pedido) |
-| `payment.failed` | Fato | Gateway recusou (simulador: ~20%, estável por pedido) |
+| `payment.approved` | Fato | Saldo debitado, ou gateway aprovou (simulador: ~80%, estável por pedido) |
+| `payment.failed` | Fato | Gateway recusou (simulador: ~20%), ou `Insufficient balance`, `Card not found`, `Card not authenticated`, `Card blocked`, `Invalid payment method`, `Stale payment request` (ADR-017) |
 
 O `payment` autoriza pela porta `PaymentGateway` (hoje o `FakePaymentGateway`, configurado por `FAKE_GATEWAY_*`). A chave de idempotência é `order-payment:<orderId>` e o `paymentId` é um UUID v5 dela, então reentregas e retries chegam ao mesmo pagamento. O handler trava o pedido (`pg_advisory_xact_lock`), consulta `getStatus` antes de `authorize` e só autoriza se o gateway ainda não decidiu. Timeout depois de enviar vira `IndeterminateOutcomeError` e a mensagem vai para a DLQ com `x-tap-dlq-reason: indeterminate`, sem retry; o que fazer antes do replay está em [`replay-da-dlq.md`](./recipes/replay-da-dlq.md). Gateway indisponível antes de enviar segue o retry `fast`.
+
+Com `paymentMethod` no comando ([ADR-017](./adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md)): `BALANCE` debita `CustomerWallet.balanceInCents` por update condicional e grava um `WalletLedgerEntry` (um débito por pedido), na mesma transação do `Payment`, sem chamar o gateway; `CARD` procura o cartão na wallet do cliente e manda o token ao gateway. Comando com método e `createdAt` mais velho que `PAYMENT_MAX_REQUEST_AGE_MS` (5 min) é recusado sem cobrar (no cartão, depois de consultar o gateway: uma cobrança já feita converge). Sem método, o caminho é o de antes.
 
 ### Eventos emitidos pelo `inventory`
 
@@ -263,9 +265,14 @@ Se o `inventory.reserved` chegar depois de o watchdog falhar o pedido em
 emite `order.inventory-release-requested` ao absorvê-lo, para não reter a reserva.
 
 Riscos aceitos: toda queda do `payment` maior que `SAGA_TIMEOUT_MS` cobra os
-pedidos que estavam em `AWAITING_PAYMENT`. O watchdog compensa o estoque, o
-`payment` volta, consome o `order.payment-requested` da fila durável e aprova, e
-o pedido `FAILED` absorve o `payment.approved` (não há estorno). Um
+pedidos sem método (caminho do gateway) que estavam em `AWAITING_PAYMENT`. O
+watchdog compensa o estoque, o `payment` volta, consome o `order.payment-requested`
+da fila durável e aprova, e o pedido `FAILED` absorve o `payment.approved` (não há
+estorno). Com método explícito (saldo ou cartão), o `payment` recusa o comando
+mais velho que `PAYMENT_MAX_REQUEST_AGE_MS`, o que reduz, mas não elimina, a
+cobrança de pedido já falhado: um `payment.approved` atrasado depois do commit
+ainda chega tarde e vira `warn` no `order`
+([ADR-017](./adr/ADR-017-saldo-e-metodo-de-pagamento-na-saga.md)). Um
 `inventory.reserved` perdido (não atrasado) em `AWAITING_INVENTORY_RESULT` retém
 a reserva. Uma confirmação escalada fica `PROCESSING` até ação manual. Com os
 defaults, `AWAITING_RELEASE` só vira `FAILED` depois de 4 timeouts (40 min).
