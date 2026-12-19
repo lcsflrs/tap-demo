@@ -1,11 +1,18 @@
+import { UseGuards } from '@nestjs/common';
 import { Args, Context, Mutation, Resolver } from '@nestjs/graphql';
 import {
   RequestEmailOtpInput,
   RequestEmailOtpPayload,
   SignInGoogleInput,
   SignInPayload,
+  SubmitPendentDataInput,
   VerifyEmailOtpInput,
 } from '../../application/auth/dto/auth.models';
+import {
+  CurrentAuthUser,
+  type GatewayAuthUser,
+} from '../auth/current-auth-user.decorator';
+import { GqlAuthGuard } from '../auth/gql-auth.guard';
 import { AuthClient } from '../clients/auth.client';
 
 @Resolver()
@@ -43,5 +50,22 @@ export class AuthResolver {
     @Args('input') input: SignInGoogleInput,
   ): Promise<SignInPayload> {
     return this.authClient.signInGoogle(input.accessToken);
+  }
+
+  @UseGuards(GqlAuthGuard)
+  @Mutation(() => SignInPayload, {
+    description:
+      'Conclui o cadastro com CPF e telefone (ADR-018); devolve sessão nova',
+  })
+  submitPendentData(
+    @Args('input') input: SubmitPendentDataInput,
+    @CurrentAuthUser() me: GatewayAuthUser,
+  ): Promise<SignInPayload> {
+    // O id vem do token, nunca do input.
+    return this.authClient.submitPendentData(
+      me.customerId,
+      input.document,
+      input.phone,
+    );
   }
 }

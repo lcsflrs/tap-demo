@@ -255,6 +255,9 @@ type Mutation {
   """Login Google via access token (delega ao auth)"""
   signInGoogle(input: SignInGoogleInput!): SignInPayload!
 
+  """Conclui o cadastro com CPF e telefone (ADR-018); devolve sessão nova"""
+  submitPendentData(input: SubmitPendentDataInput!): SignInPayload!
+
   """Verifica OTP e devolve sessão JWT"""
   verifyEmailOtp(input: VerifyEmailOtpInput!): SignInPayload!
 }
@@ -402,6 +405,14 @@ type SignInPayload {
   status: AuthUserStatus!
   token: String!
   user: AuthUser!
+}
+
+input SubmitPendentDataInput {
+  """CPF do cliente (11 dígitos; pontuação aceita)"""
+  document: String!
+
+  """Celular com DDD (11 dígitos; pontuação aceita)"""
+  phone: String!
 }
 
 input VerifyEmailOtpInput {

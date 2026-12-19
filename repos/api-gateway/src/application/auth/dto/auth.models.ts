@@ -87,3 +87,12 @@ export class SignInGoogleInput {
   @Field({ description: 'Access token do Google Identity Services' })
   accessToken: string;
 }
+
+@InputType()
+export class SubmitPendentDataInput {
+  @Field({ description: 'CPF do cliente (11 dígitos; pontuação aceita)' })
+  document: string;
+
+  @Field({ description: 'Celular com DDD (11 dígitos; pontuação aceita)' })
+  phone: string;
+}
