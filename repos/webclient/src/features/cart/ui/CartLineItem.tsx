@@ -22,6 +22,9 @@ export function CartLineItem({ product, quantity }: CartLineItemProps) {
         src={`/products/${product.id}.png`}
         alt=""
         className="h-16 w-16 shrink-0 object-contain"
+        onError={(event) => {
+          event.currentTarget.style.visibility = "hidden";
+        }}
       />
 
       <div className="flex min-w-0 flex-1 flex-col gap-2 text-left">

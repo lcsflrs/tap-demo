@@ -6,6 +6,7 @@ export type CatalogCategory = {
 };
 
 export type CatalogItem = {
+  /** Id do produto no catálogo do inventory (ADR-015). */
   id: string;
   categoryId: CatalogCategoryId;
   name: string;
@@ -14,5 +15,4 @@ export type CatalogItem = {
   valor: string;
   /** Preço em reais (número) — útil para create-order / checkout. */
   price?: number;
-  productId?: number;
 };

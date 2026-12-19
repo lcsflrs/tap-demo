@@ -3,6 +3,7 @@ import { toast } from "@/shared/lib/toast";
 import { CartFab } from "@/features/cart";
 import { useCartStore } from "@/features/cart/model/cart.store";
 import { useCatalogStore } from "@/entities/product/model/catalog.store";
+import { catalogViewState } from "@/entities/product/lib/catalog-view-state";
 import { useShopStore } from "@/entities/shop/model/shop.store";
 import { useAuthStore } from "@/features/auth/model/auth.store";
 import { usePaymentStore } from "@/features/payment/model/payment.store";
@@ -23,6 +24,7 @@ export function CatalogPage({ id, search }: CatalogPageProps) {
   const categories = useCatalogStore((s) => s.categories);
   const products = useCatalogStore((s) => s.products);
   const loading = useCatalogStore((s) => s.loading);
+  const catalogError = useCatalogStore((s) => s.error);
   const loadShopCatalog = useCatalogStore((s) => s.loadShopCatalog);
   const getById = useCatalogStore((s) => s.getById);
 
@@ -47,8 +49,15 @@ export function CatalogPage({ id, search }: CatalogPageProps) {
     setInstallments(1);
     setActualShopId(Number(id));
     setModalContent("confirm-payment-method");
-    void loadShopCatalog(id);
-  }, [id, setInstallments, setActualShopId, setModalContent, loadShopCatalog]);
+    void loadShopCatalog(client, id);
+  }, [
+    id,
+    client,
+    setInstallments,
+    setActualShopId,
+    setModalContent,
+    loadShopCatalog,
+  ]);
 
   useEffect(() => {
     if (!shouldClearCart) return;
@@ -81,11 +90,15 @@ export function CatalogPage({ id, search }: CatalogPageProps) {
     if (Object.keys(items).length > 0) return;
 
     try {
-      const parsed = JSON.parse(spctRaw) as Array<{ pId: number; qtt: number }>;
+      // pId é o id do catálogo (string); links antigos podem trazer número.
+      const parsed = JSON.parse(spctRaw) as Array<{
+        pId: string | number;
+        qtt: number;
+      }>;
       for (const item of parsed) {
-        const product = getById(String(item.pId));
-        if (!product) continue;
-        for (let i = 0; i < item.qtt; i += 1) add(String(item.pId));
+        const productId = String(item.pId);
+        if (!getById(productId)) continue;
+        for (let i = 0; i < item.qtt; i += 1) add(productId);
       }
     } catch (error) {
       console.error(error);
@@ -124,10 +137,41 @@ export function CatalogPage({ id, search }: CatalogPageProps) {
     }
   }
 
-  if (loading && products.length === 0) {
+  const view = catalogViewState({
+    loading,
+    error: catalogError,
+    productCount: products.length,
+  });
+
+  if (view === "loading") {
     return (
       <div className="flex min-h-[50vh] items-center justify-center bg-gray-200">
         <div className="h-10 w-10 animate-spin rounded-full border-2 border-gray-400 border-t-transparent" />
+      </div>
+    );
+  }
+
+  if (view === "error") {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 bg-gray-200 px-6 text-center">
+        <p className="text-gray-800">{catalogError}</p>
+        <button
+          type="button"
+          onClick={() => void loadShopCatalog(client, id)}
+          className="rounded-md bg-[#00A3E9] px-4 py-2 font-semibold text-white"
+        >
+          Tentar de novo
+        </button>
+      </div>
+    );
+  }
+
+  if (view === "empty") {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center bg-gray-200 px-6 text-center">
+        <p className="text-gray-800">
+          Esta loja ainda não tem produtos disponíveis.
+        </p>
       </div>
     );
   }

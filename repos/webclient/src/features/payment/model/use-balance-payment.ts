@@ -7,6 +7,7 @@ import { useCartTotals } from "@/features/payment/model/use-cart-totals";
 import { useShopStore } from "@/entities/shop/model/shop.store";
 import { fetchWalletInfo } from "@/features/payment/api/wallet.client";
 import { tapApi } from "@/shared/api/tap/tap-api";
+import { LEGACY_CHECKOUT_UNAVAILABLE } from "@/features/payment/lib/legacy-shop-product-list";
 import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
 
 export function useBalancePayment() {
@@ -29,6 +30,10 @@ export function useBalancePayment() {
     }
     if (!actualShopId) {
       toast.error("Loja inválida.");
+      return;
+    }
+    if (!shopProductList) {
+      toast.info(LEGACY_CHECKOUT_UNAVAILABLE);
       return;
     }
 

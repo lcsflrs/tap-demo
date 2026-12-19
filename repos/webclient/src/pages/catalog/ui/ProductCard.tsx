@@ -111,6 +111,10 @@ export function ProductCard({ item, index }: ProductCardProps) {
             src={`/products/${item.id}.png`}
             alt={item.name}
             className="mb-3 h-28 w-auto object-contain"
+            // Imagem estática por id do catálogo; produto sem imagem fica sem.
+            onError={(event) => {
+              event.currentTarget.style.visibility = "hidden";
+            }}
           />
           <div className="flex h-10 w-full items-center justify-center">
             <p className="line-clamp-2 text-sm font-semibold leading-5 text-gray-900">

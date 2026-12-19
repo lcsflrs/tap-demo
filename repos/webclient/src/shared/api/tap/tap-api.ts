@@ -6,7 +6,6 @@ import type {
   CreateOrderRequest,
   CreateOrderResponse,
   PixTransaction,
-  ShopCatalogResponse,
   SignInGoogleContent,
   WalletInfo,
 } from "./types";
@@ -39,11 +38,6 @@ export const tapApi = {
     await tapApiClient.post("/signin/pendent-data", body, {
       headers: authHeaders(token),
     });
-  },
-
-  async getShopCatalog(shopId: string | number): Promise<ShopCatalogResponse> {
-    const { data } = await tapApiClient.get(`/store/shop-catalog/${shopId}`);
-    return unwrap(data) as ShopCatalogResponse;
   },
 
   async getWalletInfo(token: string): Promise<WalletInfo> {
