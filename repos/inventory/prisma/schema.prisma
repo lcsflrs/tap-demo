@@ -12,13 +12,31 @@ datasource db {
 // Aggregates / State
 // -----------------------------------------------
 
-/// Catálogo (ADR-011): master global do produto (R-050).
-model CatalogProduct {
-  id        String      @id
-  name      String
-  createdAt DateTime    @default(now())
+/// Categoria do catálogo (ADR-015): título e ordem de exibição.
+model CatalogCategory {
+  id       String           @id
+  title    String
+  position Int
 
-  offers    ShopOffer[]
+  products CatalogProduct[]
+}
+
+/// Catálogo (ADR-011): master global do produto (R-050). Categoria, dose,
+/// recipiente e posição são opcionais (ADR-015).
+model CatalogProduct {
+  id            String           @id
+  name          String
+  categoryId    String?
+  dosage        String?
+  containerType String?
+  /// Ordem de exibição dentro da categoria (ADR-015).
+  position      Int              @default(0)
+  createdAt     DateTime         @default(now())
+
+  category      CatalogCategory? @relation(fields: [categoryId], references: [id])
+  offers        ShopOffer[]
+
+  @@index([categoryId])
 }
 
 /// Oferta do produto numa loja (Shop legado = Bar): preço e disponibilidade.

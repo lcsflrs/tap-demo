@@ -50,3 +50,5 @@ no `createOrder`, que precisa dele antes de gravar o pedido.
   - `shopId` é a identidade legada da loja. O `Bar` do `partner` usa UUID e ainda não há ponte entre os dois.
   - O preço por festa (R-051, `party_stock`) não cabe na chave `(shopId, productId)`. O modelo é transitório para EVENT.
 - **Gatilho de revisão:** quando houver CRUD de oferta com eventos, avaliar a réplica local e remover a dependência síncrona do `createOrder`. Quando houver a ponte Shop↔Bar, migrar a chave de `ShopOffer`.
+
+> **Nota (ADR-015):** o `api-gateway` é o segundo cliente do gRPC de leitura: `ListShopCatalog` monta o catálogo da loja no webclient. Continua só leitura.

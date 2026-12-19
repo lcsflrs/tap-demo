@@ -1,29 +1,118 @@
--- Catálogo de demonstração (US-22, ADR-011). Idempotente: `bun run db:seed`.
--- Loja 1 tem a oferta usada pelo webclient e pelo smoke; o produto
--- 'demo-loja-2' só é ofertado na loja 2 e 'demo-inativo' está inativo na
--- loja 1, para provar as recusas do createOrder.
--- Os ids aqui são espelhados em repos/webclient/src/features/order/create-order/lib/demo-offer.ts.
--- Estoque (US-29, ADR-014): 1000 unidades por oferta ativa; 'demo-estoque-baixo'
--- tem 3, para demonstrar a falta de saldo. Reexecutar não repõe estoque: use a
--- mutation adjustStock do inventory.
+-- Catálogo de demonstração (US-22, ADR-011; US-30a, ADR-015). Idempotente:
+-- `bun run db:seed`.
+-- Loja 1 tem o catálogo que o webclient mostra (os produtos do antigo mock
+-- catalog-items.ts, por categoria) e os produtos 'demo-*' da categoria
+-- "Demonstração": 'demo-loja-2' só é ofertado na loja 2, 'demo-inativo' está
+-- inativo na loja 1 e 'demo-estoque-baixo' tem 3 unidades, para provar as
+-- recusas do createOrder e a falta de saldo.
+-- Ids 'demo-*' espelhados em repos/webclient/src/features/order/create-order/lib/demo-offer.ts.
+-- Reexecutar sobrescreve categorias e os dados do produto (nome, categoria,
+-- dose, recipiente, posição), mas não muda preço de oferta nem repõe estoque:
+-- para estoque, use a mutation adjustStock do inventory (ADR-014).
 
 SET search_path TO inventory;
 
-INSERT INTO "CatalogProduct" ("id", "name") VALUES
-  ('demo-brahma-350', 'Brahma Duplo Malte 350 ml'),
-  ('demo-budweiser-350', 'Budweiser 350 ml'),
-  ('demo-heineken-330', 'Heineken Long Neck 330 ml'),
-  ('demo-agua-500', 'Água sem gás 500 ml'),
-  ('demo-energetico-473', 'Energético 473 ml'),
-  ('demo-loja-2', 'Produto só da loja 2'),
-  ('demo-inativo', 'Produto inativo'),
-  ('demo-estoque-baixo', 'Produto com estoque baixo')
-ON CONFLICT ("id") DO NOTHING;
+INSERT INTO "CatalogCategory" ("id", "title", "position") VALUES
+  ('cervejas', 'Cervejas', 1),
+  ('ice', 'Ice & Beats', 2),
+  ('corote', 'Corote', 3),
+  ('destilados', 'Destilados', 4),
+  ('energeticos', 'Energéticos', 5),
+  ('refrigerantes', 'Refrigerantes', 6),
+  ('gelo', 'Gelo para Drink', 7),
+  ('demo', 'Demonstração', 99)
+ON CONFLICT ("id") DO UPDATE SET "title" = EXCLUDED."title", "position" = EXCLUDED."position";
+
+INSERT INTO "CatalogProduct" ("id", "name", "categoryId", "dosage", "containerType", "position") VALUES
+  ('demo-brahma-350', 'Brahma Duplo Malte', 'cervejas', '350 ml', 'Lata', 1),
+  ('brahma-chopp-350', 'Brahma Chopp', 'cervejas', '350 ml', 'Lata', 2),
+  ('demo-budweiser-350', 'Budweiser', 'cervejas', '350 ml', 'Lata', 3),
+  ('demo-heineken-330', 'Heineken', 'cervejas', '330 ml', 'Long Neck', 4),
+  ('skol-beats-senses-269', 'Skol Beats Senses', 'ice', '269 ml', 'Lata', 1),
+  ('xeque-mate-269', 'Xeque Mate', 'ice', '269 ml', 'Lata', 2),
+  ('cabare-ice-limao-275', 'Cabaré Ice Limão', 'ice', '275 ml', 'Long Neck', 3),
+  ('cabare-ice-frutas-vermelhas-275', 'Cabaré Ice Frutas Vermelhas', 'ice', '275 ml', 'Long Neck', 4),
+  ('cabare-ice-frutas-amarelas-275', 'Cabaré Ice Frutas Amarelas', 'ice', '275 ml', 'Long Neck', 5),
+  ('corote-melancia-500', 'Corote Melancia', 'corote', '500 ml', 'Garrafa', 1),
+  ('corote-canelinha-500', 'Corote Canelinha', 'corote', '500 ml', 'Garrafa', 2),
+  ('corote-blueberry-500', 'Corote Blueberry', 'corote', '500 ml', 'Garrafa', 3),
+  ('corote-morango-500', 'Corote Morango', 'corote', '500 ml', 'Garrafa', 4),
+  ('corote-tutti-frutti-500', 'Corote Tutti Frutti', 'corote', '500 ml', 'Garrafa', 5),
+  ('corote-menta-500', 'Corote Menta', 'corote', '500 ml', 'Garrafa', 6),
+  ('corote-maracuja-500', 'Corote Maracujá', 'corote', '500 ml', 'Garrafa', 7),
+  ('corote-limao-500', 'Corote Limão', 'corote', '500 ml', 'Garrafa', 8),
+  ('corote-pessego-500', 'Corote Pêssego', 'corote', '500 ml', 'Garrafa', 9),
+  ('corote-baunilha-c-limao-500', 'Corote Baunilha c/ Limão', 'corote', '500 ml', 'Garrafa', 10),
+  ('absolut-vodka-dose-50', 'Absolut Vodka Dose', 'destilados', '50 ml', 'Dose', 1),
+  ('absolut-vodka-750', 'Absolut Vodka', 'destilados', '750 ml', 'Garrafa', 2),
+  ('johnnie-walker-dose-50', 'Johnnie Walker Dose', 'destilados', '50 ml', 'Dose', 3),
+  ('johnnie-walker-red-label-750', 'Johnnie Walker Red Label', 'destilados', '750 ml', 'Garrafa', 4),
+  ('ballantine-s-dose-50', 'Ballantine''s Dose', 'destilados', '50 ml', 'Dose', 5),
+  ('ballantine-s-finest-750', 'Ballantine''s Finest', 'destilados', '750 ml', 'Garrafa', 6),
+  ('red-bull-250', 'Red Bull', 'energeticos', '250 ml', 'Lata', 1),
+  ('monster-energy-473', 'Monster Energy', 'energeticos', '473 ml', 'Lata', 2),
+  ('coca-cola-350', 'Coca-Cola', 'refrigerantes', '350 ml', 'Lata', 1),
+  ('coca-cola-sem-acucar-350', 'Coca-Cola Sem Açúcar', 'refrigerantes', '350 ml', 'Lata', 2),
+  ('guarana-antarctica-350', 'Guaraná Antarctica', 'refrigerantes', '350 ml', 'Lata', 3),
+  ('schweppes-citrus-350', 'Schweppes Citrus', 'refrigerantes', '350 ml', 'Lata', 4),
+  ('h2oh-limonetto-500', 'H2OH! Limonetto', 'refrigerantes', '500 ml', 'Garrafa', 5),
+  ('agua-santa-joana-500', 'Água Santa Joana', 'refrigerantes', '500 ml', 'Garrafa', 6),
+  ('yopro-chocolate-250', 'YoPRO Chocolate', 'refrigerantes', '250 ml', 'Caixa', 7),
+  ('gelo-agua-de-coco-200', 'Gelo Água de Coco', 'gelo', '200 ml', 'Sachê', 1),
+  ('gelo-maca-verde-200', 'Gelo Maçã Verde', 'gelo', '200 ml', 'Sachê', 2),
+  ('gelo-morango-200', 'Gelo Morango', 'gelo', '200 ml', 'Sachê', 3),
+  ('gelo-maracuja-200', 'Gelo Maracujá', 'gelo', '200 ml', 'Sachê', 4),
+  ('demo-agua-500', 'Água sem gás 500 ml', 'demo', NULL, NULL, 1),
+  ('demo-energetico-473', 'Energético 473 ml', 'demo', NULL, NULL, 2),
+  ('demo-estoque-baixo', 'Produto com estoque baixo', 'demo', NULL, NULL, 3),
+  ('demo-inativo', 'Produto inativo', 'demo', NULL, NULL, 4),
+  ('demo-loja-2', 'Produto só da loja 2', 'demo', NULL, NULL, 5)
+ON CONFLICT ("id") DO UPDATE SET
+  "name" = EXCLUDED."name",
+  "categoryId" = EXCLUDED."categoryId",
+  "dosage" = EXCLUDED."dosage",
+  "containerType" = EXCLUDED."containerType",
+  "position" = EXCLUDED."position";
 
 INSERT INTO "ShopOffer" ("shopId", "productId", "priceInCents", "active", "updatedAt") VALUES
   (1, 'demo-brahma-350', 550, true, CURRENT_TIMESTAMP),
+  (1, 'brahma-chopp-350', 450, true, CURRENT_TIMESTAMP),
   (1, 'demo-budweiser-350', 600, true, CURRENT_TIMESTAMP),
   (1, 'demo-heineken-330', 900, true, CURRENT_TIMESTAMP),
+  (1, 'skol-beats-senses-269', 800, true, CURRENT_TIMESTAMP),
+  (1, 'xeque-mate-269', 950, true, CURRENT_TIMESTAMP),
+  (1, 'cabare-ice-limao-275', 750, true, CURRENT_TIMESTAMP),
+  (1, 'cabare-ice-frutas-vermelhas-275', 750, true, CURRENT_TIMESTAMP),
+  (1, 'cabare-ice-frutas-amarelas-275', 750, true, CURRENT_TIMESTAMP),
+  (1, 'corote-melancia-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-canelinha-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-blueberry-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-morango-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-tutti-frutti-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-menta-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-maracuja-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-limao-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-pessego-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'corote-baunilha-c-limao-500', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'absolut-vodka-dose-50', 1500, true, CURRENT_TIMESTAMP),
+  (1, 'absolut-vodka-750', 8900, true, CURRENT_TIMESTAMP),
+  (1, 'johnnie-walker-dose-50', 1800, true, CURRENT_TIMESTAMP),
+  (1, 'johnnie-walker-red-label-750', 12000, true, CURRENT_TIMESTAMP),
+  (1, 'ballantine-s-dose-50', 1400, true, CURRENT_TIMESTAMP),
+  (1, 'ballantine-s-finest-750', 9500, true, CURRENT_TIMESTAMP),
+  (1, 'red-bull-250', 1200, true, CURRENT_TIMESTAMP),
+  (1, 'monster-energy-473', 1400, true, CURRENT_TIMESTAMP),
+  (1, 'coca-cola-350', 500, true, CURRENT_TIMESTAMP),
+  (1, 'coca-cola-sem-acucar-350', 500, true, CURRENT_TIMESTAMP),
+  (1, 'guarana-antarctica-350', 450, true, CURRENT_TIMESTAMP),
+  (1, 'schweppes-citrus-350', 550, true, CURRENT_TIMESTAMP),
+  (1, 'h2oh-limonetto-500', 500, true, CURRENT_TIMESTAMP),
+  (1, 'agua-santa-joana-500', 300, true, CURRENT_TIMESTAMP),
+  (1, 'yopro-chocolate-250', 1100, true, CURRENT_TIMESTAMP),
+  (1, 'gelo-agua-de-coco-200', 400, true, CURRENT_TIMESTAMP),
+  (1, 'gelo-maca-verde-200', 400, true, CURRENT_TIMESTAMP),
+  (1, 'gelo-morango-200', 400, true, CURRENT_TIMESTAMP),
+  (1, 'gelo-maracuja-200', 400, true, CURRENT_TIMESTAMP),
   (1, 'demo-agua-500', 400, true, CURRENT_TIMESTAMP),
   (1, 'demo-energetico-473', 1200, true, CURRENT_TIMESTAMP),
   (1, 'demo-inativo', 1000, false, CURRENT_TIMESTAMP),
@@ -33,8 +122,43 @@ ON CONFLICT ("shopId", "productId") DO NOTHING;
 
 INSERT INTO "StockItem" ("shopId", "productId", "onHand", "reserved", "version", "updatedAt") VALUES
   (1, 'demo-brahma-350', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'brahma-chopp-350', 1000, 0, 0, CURRENT_TIMESTAMP),
   (1, 'demo-budweiser-350', 1000, 0, 0, CURRENT_TIMESTAMP),
   (1, 'demo-heineken-330', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'skol-beats-senses-269', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'xeque-mate-269', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'cabare-ice-limao-275', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'cabare-ice-frutas-vermelhas-275', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'cabare-ice-frutas-amarelas-275', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-melancia-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-canelinha-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-blueberry-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-morango-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-tutti-frutti-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-menta-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-maracuja-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-limao-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-pessego-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'corote-baunilha-c-limao-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'absolut-vodka-dose-50', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'absolut-vodka-750', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'johnnie-walker-dose-50', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'johnnie-walker-red-label-750', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'ballantine-s-dose-50', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'ballantine-s-finest-750', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'red-bull-250', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'monster-energy-473', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'coca-cola-350', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'coca-cola-sem-acucar-350', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'guarana-antarctica-350', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'schweppes-citrus-350', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'h2oh-limonetto-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'agua-santa-joana-500', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'yopro-chocolate-250', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'gelo-agua-de-coco-200', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'gelo-maca-verde-200', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'gelo-morango-200', 1000, 0, 0, CURRENT_TIMESTAMP),
+  (1, 'gelo-maracuja-200', 1000, 0, 0, CURRENT_TIMESTAMP),
   (1, 'demo-agua-500', 1000, 0, 0, CURRENT_TIMESTAMP),
   (1, 'demo-energetico-473', 1000, 0, 0, CURRENT_TIMESTAMP),
   (1, 'demo-estoque-baixo', 3, 0, 0, CURRENT_TIMESTAMP),

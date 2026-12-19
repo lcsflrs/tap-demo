@@ -20,6 +20,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-012](./ADR-012-segredos-otp-e-google-no-auth.md) | Segredos obrigatórios, OTP por e-mail (SMTP) e Google com audience no `auth` | Aceito |
 | [ADR-013](./ADR-013-autenticacao-e-escopo-no-realtime.md) | JWT no handshake, escopo por dono e monitor por flag no `realtime` | Aceito |
 | [ADR-014](./ADR-014-estoque-real-no-inventory.md) | Estoque por `(shopId, productId)` com reserva tudo ou nada, lock ordenado e ajuste por mutation com token | Aceito |
+| [ADR-015](./ADR-015-compra-do-webclient-pelo-eda.md) | Compra do webclient migra para o EDA: catálogo do `inventory` pelo gateway e QR lido no balcão vira pedido | Aceito |
 
 ## Como registrar uma nova decisão
 

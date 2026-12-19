@@ -37,7 +37,11 @@ Legenda: **Feito** (critérios de aceite atendidos), **Parcial** (parte do escop
 | US-27 | Feito | [`RetentionModule`](../../repos/kernel/src/infrastructure/retention/retention.module.ts) purga em lotes com `SKIP LOCKED`: outbox `PUBLISHED` (30 dias), dedupe (14 dias), `EmailOtp` (1 dia após expirar); `FAILED` e event store nunca ([ADR-010](../adr/ADR-010-retencao-de-tabelas-de-infraestrutura.md)). A `eventTimeline` cobre só a janela da outbox. Integração com volume sintético é gate local (`OUTBOX_IT_DATABASE_URL`) |
 | US-28 | Feito | Dedupe com `ON CONFLICT DO NOTHING` (desde a US-20) provado contra o Postgres em [`inbound-dedupe.integration.spec.ts`](../../repos/inventory/src/infrastructure/inbound-dedupe.integration.spec.ts) (gate local; o dedupe antigo falha com `25P02`). O agregado `Order` devolve `SagaTransition` e os handlers de saga não gravam transição ignorada; o [`SagaTransitionMonitor`](../../repos/order/src/application/saga/saga-transition-monitor.ts) loga por motivo e conta por tipo, com exposição na US-17 |
 | US-29 | Feito | Saldo por `(shopId, productId)` no agregado `StockItem`; reserva tudo ou nada com `FOR UPDATE` em ordem de `productId`; confirm/release movem saldo só na transição de status; `inventory.failed` com `code`/`productId`/`requested`/`available`; ajuste pela mutation `adjustStock` (token e chave de idempotência) com `inventory.stock-adjusted`; simulação só com `INVENTORY_SIMULATE_FAILURE_RATE` (ADR-014). Testes em [`stock.integration.spec.ts`](../../repos/inventory/src/infrastructure/stock.integration.spec.ts) e [`stock-handlers.spec.ts`](../../repos/inventory/src/application/inventory/commands/stock-handlers.spec.ts) |
-| US-30 | Aberto | Checkout pelo backend legado em [`repos/webclient/src/shared/api/tap/client.ts`](../../repos/webclient/src/shared/api/tap/client.ts) (`VITE_TAP_API_URL`) |
+| US-30 | Parcial | US-30a feita; falta a US-30b. Dividida em US-30a e US-30b ([ADR-015](../adr/ADR-015-compra-do-webclient-pelo-eda.md)). Checkout pelo backend legado em [`repos/webclient/src/shared/api/tap/client.ts`](../../repos/webclient/src/shared/api/tap/client.ts) (`VITE_TAP_API_URL`) |
+| US-30a | Feito | Query `shopCatalog` no gateway lendo `ListShopCatalog` do inventory (categorias, dose, recipiente, ordem e teto de 500); seed com os produtos do antigo mock. O webclient carrega o catálogo pelo gateway, sem mock nem legado, com tela de erro e de loja vazia. Testes em [`catalog.integration.spec.ts`](../../repos/inventory/src/infrastructure/catalog.integration.spec.ts), [`inventory.client.spec.ts`](../../repos/api-gateway/src/infrastructure/clients/inventory.client.spec.ts) e [`map-shop-catalog.spec.ts`](../../repos/webclient/src/entities/product/lib/map-shop-catalog.spec.ts) |
+| US-30b | Aberto | Checkout pelo `create-order` legado e Socket.IO |
+| US-32 | Aberto | A saga cobra sem saber se o cliente escolheu saldo ou cartão |
+| US-33 | Aberto | Recarga PIX e dados pendentes no legado |
 | US-31 | Parcial | [`docs/servicos-e-eventos.md`](../../docs/servicos-e-eventos.md), serviço `migrate` do [`compose.yaml`](../../compose.yaml) e [`.gitattributes`](../../.gitattributes). Falta rodar a skill `doc-cleanup` sobre `docs/` |
 | US-14 a US-19 | Aberto | Sem US detalhada |
 
@@ -108,6 +112,10 @@ Achados da revisão de dez/2026. Nenhum bloqueia o ambiente de desenvolvimento, 
 |---|---|---|
 | US-29 | [Estoque real no inventory](./US-29-estoque-real-no-inventory.md) | Trocar o `Math.random()` por saldo, reserva atômica e ajuste de estoque |
 | US-30 | [Webclient no fluxo EDA](./US-30-webclient-no-fluxo-eda.md) | O checkout real usa um backend legado; a saga só roda na página de laboratório |
+| US-30a | [Catálogo da loja pelo inventory](./US-30a-catalogo-da-loja-pelo-inventory.md) | Catálogo do `inventory` pelo gateway; sai o mock |
+| US-30b | [Checkout pela saga](./US-30b-checkout-pela-saga.md) | Ficha com QR; a leitura no balcão vira pedido e dispara a saga |
+| US-32 | [Método de pagamento na saga](./US-32-metodo-de-pagamento-na-saga.md) | Saldo ou cartão escolhido chega ao `payment` |
+| US-33 | [PIX e dados pendentes no EDA](./US-33-pix-e-dados-pendentes-no-eda.md) | Recarga PIX no `payment` e CPF/telefone no `auth`; o webclient larga o legado |
 
 ## Tier 4 — Endurecimento (ainda sem US detalhada)
 

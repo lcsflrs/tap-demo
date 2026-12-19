@@ -70,3 +70,9 @@
 |---|---|
 | Migração "big bang" quebra a compra em produção | Feature flag por loja, rodando EDA e legado lado a lado |
 | Dependência dos recursos do legado (saldo, QR, cartão especial) | Inventariar endpoints do `tap-api.ts` e mapear cada um antes de decidir |
+
+---
+
+## Divisão (ADR-015)
+
+A decisão do item 1 está no [ADR-015](../adr/ADR-015-compra-do-webclient-pelo-eda.md): a compra migra para o EDA, com o QR lido no balcão. O trabalho segue em [US-30a](./US-30a-catalogo-da-loja-pelo-inventory.md) (catálogo) e [US-30b](./US-30b-checkout-pela-saga.md) (checkout). O método de pagamento vai para a [US-32](./US-32-metodo-de-pagamento-na-saga.md) e PIX e dados pendentes para a [US-33](./US-33-pix-e-dados-pendentes-no-eda.md).

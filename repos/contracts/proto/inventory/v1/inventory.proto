@@ -2,10 +2,13 @@ syntax = "proto3";
 
 package tap.inventory.v1;
 
-// Catálogo do inventory (ADR-011): leitura síncrona usada pelo order no
-// createOrder. Só consulta; a saga continua por eventos.
+// Catálogo do inventory (ADR-011): leitura síncrona. Só consulta; a saga
+// continua por eventos.
 service CatalogService {
+  // Usada pelo order no createOrder (ADR-011).
   rpc GetShopOffers(GetShopOffersRequest) returns (GetShopOffersResponse);
+  // Usada pelo api-gateway para montar o catálogo da loja (ADR-015).
+  rpc ListShopCatalog(ListShopCatalogRequest) returns (ListShopCatalogResponse);
 }
 
 message GetShopOffersRequest {
@@ -23,4 +26,31 @@ message ShopOffer {
 
 message GetShopOffersResponse {
   repeated ShopOffer offers = 1;
+}
+
+message ListShopCatalogRequest {
+  int32 shop_id = 1;
+}
+
+// Categoria do catálogo, já na ordem de exibição.
+message CatalogCategory {
+  string id = 1;
+  string title = 2;
+}
+
+// Produto com oferta ativa na loja. Campos de texto vazios = sem valor
+// (category_id vazio = produto sem categoria).
+message CatalogItem {
+  string product_id = 1;
+  string name = 2;
+  string category_id = 3;
+  string dosage = 4;
+  string container_type = 5;
+  int32 price_in_cents = 6;
+}
+
+// Só as categorias usadas pelos itens, em ordem; itens por categoria e nome.
+message ListShopCatalogResponse {
+  repeated CatalogCategory categories = 1;
+  repeated CatalogItem items = 2;
 }

@@ -18,22 +18,6 @@ export type SignInGoogleContent = {
   wasInvitedToPartiesIds?: number[];
 };
 
-export type ShopCatalogProduct = {
-  id: number;
-  productId?: number;
-  name: string;
-  priceInCents: number;
-  containerType?: string;
-  dosage?: string;
-  currency?: string;
-  productType: string;
-  image?: string;
-};
-
-export type ShopCatalogResponse = {
-  catalog: ShopCatalogProduct[];
-};
-
 export type WalletInfo = {
   balance: number;
   defaultPaymentMethod: "card" | "balance" | null | "";

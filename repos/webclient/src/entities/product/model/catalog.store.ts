@@ -1,9 +1,11 @@
 import { create } from "zustand";
-import { CATALOG_CATEGORIES, CATALOG_ITEMS } from "./catalog-items";
+import type { ApolloClient } from "@apollo/client";
 import type { CatalogCategory, CatalogCategoryId, CatalogItem } from "./types";
-import { formatCentsToBrl } from "@/features/cart/lib/money";
-import type { ShopCatalogProduct } from "@/shared/api/tap/types";
-import { tapApi } from "@/shared/api/tap/tap-api";
+import {
+  SHOP_CATALOG,
+  type ShopCatalogData,
+} from "../api/shop-catalog.graphql";
+import { mapShopCatalog } from "../lib/map-shop-catalog";
 
 type CatalogState = {
   products: CatalogItem[];
@@ -12,72 +14,49 @@ type CatalogState = {
   error: string | null;
   getById: (id: string) => CatalogItem | undefined;
   getByCategory: (categoryId: CatalogCategoryId) => CatalogItem[];
-  loadShopCatalog: (shopId: string) => Promise<void>;
-  resetToMock: () => void;
+  loadShopCatalog: (client: ApolloClient, shopId: string) => Promise<void>;
 };
 
-function mapApiProducts(catalog: ShopCatalogProduct[]): {
-  products: CatalogItem[];
-  categories: CatalogCategory[];
-} {
-  const products: CatalogItem[] = catalog.map((product) => {
-    const price = product.priceInCents / 100;
-    return {
-      id: String(product.id),
-      categoryId: product.productType || "outros",
-      name: product.name,
-      dose: product.dosage ?? "",
-      recipiente: product.containerType ?? "",
-      valor: formatCentsToBrl(product.priceInCents),
-      price,
-      productId: product.productId ?? product.id,
-    };
-  });
+export const CATALOG_LOAD_ERROR =
+  "Não foi possível carregar o catálogo da loja.";
 
-  const categoryIds = [...new Set(products.map((p) => p.categoryId))];
-  const categories = categoryIds.map((id) => ({
-    id,
-    title: id.charAt(0).toUpperCase() + id.slice(1),
-  }));
-
-  return { products, categories };
-}
+/** Só a última carga vale: trocar de loja no meio descarta a anterior. */
+let latestRequest = 0;
 
 export const useCatalogStore = create<CatalogState>((set, get) => ({
-  products: CATALOG_ITEMS,
-  categories: CATALOG_CATEGORIES,
-  loading: false,
+  products: [],
+  categories: [],
+  // Nada carregado ainda: a página mostra o spinner até a primeira carga.
+  loading: true,
   error: null,
 
   getById: (id) => get().products.find((product) => product.id === id),
   getByCategory: (categoryId) =>
     get().products.filter((product) => product.categoryId === categoryId),
 
-  resetToMock: () =>
-    set({
-      products: CATALOG_ITEMS,
-      categories: CATALOG_CATEGORIES,
-      loading: false,
-      error: null,
-    }),
+  loadShopCatalog: async (client, shopId) => {
+    const request = ++latestRequest;
+    // Nunca mostrar produtos de outra loja enquanto carrega ou depois de erro.
+    set({ products: [], categories: [], loading: true, error: null });
 
-  loadShopCatalog: async (shopId) => {
-    set({ loading: true, error: null });
+    const id = Number(shopId);
+    if (!Number.isInteger(id) || id <= 0) {
+      set({ loading: false, error: "Loja inválida." });
+      return;
+    }
+
     try {
-      const data = await tapApi.getShopCatalog(shopId);
-      const mapped = mapApiProducts(data.catalog ?? []);
-      set({
-        products: mapped.products,
-        categories: mapped.categories,
-        loading: false,
-        error: null,
+      const result = await client.query<ShopCatalogData>({
+        query: SHOP_CATALOG,
+        variables: { shopId: id },
       });
+      if (request !== latestRequest) return;
+      if (!result.data) throw new Error("shopCatalog sem dados");
+      set({ ...mapShopCatalog(result.data.shopCatalog), loading: false });
     } catch (error) {
+      if (request !== latestRequest) return;
       console.error(error);
-      set({
-        loading: false,
-        error: "Não foi possível carregar o catálogo da loja.",
-      });
+      set({ loading: false, error: CATALOG_LOAD_ERROR });
     }
   },
 }));

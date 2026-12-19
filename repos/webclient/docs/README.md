@@ -101,6 +101,10 @@ Especificação completa do tap-web para recriar o frontend em um novo repositó
 
 Next.js 13 (App Router), React 18, Redux Toolkit, NextAuth v4, Axios, Socket.IO, Tailwind/shadcn, IOPay, Framer Motion.
 
+## Testes
+
+`bun run --cwd repos/webclient test` roda `bun test` sobre `src/**/*.spec.ts` (US-30a). Os testes cobrem funções puras (mapeamentos e regras), sem DOM. Os tipos vêm de `@types/bun`, o mesmo pacote que `auth`, `inventory` e `partner` já usam; os specs são checados por `tsconfig.test.json` e ficam fora do build do Vite.
+
 ## Ordem de leitura
 
 **Para começar o rewrite (P0):**

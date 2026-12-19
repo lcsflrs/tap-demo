@@ -11,6 +11,7 @@ import { useShopStore } from "@/entities/shop/model/shop.store";
 import { fetchDefaultCreditCard } from "../api/wallet.client";
 import { usePaymentStore } from "../model/payment.store";
 import { useCartTotals } from "../model/use-cart-totals";
+import { LEGACY_CHECKOUT_UNAVAILABLE } from "../lib/legacy-shop-product-list";
 import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
 
 type Props = {
@@ -90,6 +91,10 @@ export function ConfirmPaymentMethodModal({ open, onClose }: Props) {
     }
     if (!token || !actualShopId) {
       toast.error("Sessão ou loja inválida.");
+      return;
+    }
+    if (!shopProductList) {
+      toast.info(LEGACY_CHECKOUT_UNAVAILABLE);
       return;
     }
 
