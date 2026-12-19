@@ -8,7 +8,11 @@ import { useCartTotals } from "@/features/payment/model/use-cart-totals";
 import { useAuthStore } from "../model/auth.store";
 import { usePaymentStore } from "@/features/payment/model/payment.store";
 import { useShopStore } from "@/entities/shop/model/shop.store";
-import { ROUTES, navigateHash } from "@/app/routing/use-hash-route";
+import {
+  ROUTES,
+  isStaffRoute,
+  navigateHash,
+} from "@/app/routing/use-hash-route";
 
 type RegisterModalProps = {
   open: boolean;
@@ -29,6 +33,9 @@ function usePostSignIn() {
       useAuthStore.getState().openPendentData();
       return;
     }
+
+    // Quem entrou pelo balcão ou monitor continua lá (US-30b).
+    if (isStaffRoute(window.location.hash)) return;
 
     if (next?.status === "ready" && spct.length > 0) {
       openPayment();
