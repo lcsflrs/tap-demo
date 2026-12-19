@@ -33,6 +33,7 @@ import {
   mapOrderFromProto,
 } from './order.grpc.mapper';
 import {
+  mapCreateFichaInputToProto,
   mapFichaFromProto,
   mapRedeemedFichaFromProto,
 } from './ficha.grpc.mapper';
@@ -126,16 +127,7 @@ export class OrderClient implements OnModuleInit {
     try {
       const response = await firstValueFrom(
         this.orderService
-          .createFicha({
-            customerId,
-            shopId: input.shopId,
-            installments: input.installments,
-            idempotencyKey: input.idempotencyKey,
-            items: input.items.map((item) => ({
-              productId: item.productId,
-              quantity: item.quantity,
-            })),
-          })
+          .createFicha(mapCreateFichaInputToProto(customerId, input))
           .pipe(timeout(RPC_TIMEOUT_MS)),
       );
       return mapFichaFromProto(response);

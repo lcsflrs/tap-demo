@@ -18,6 +18,17 @@ registerEnumType(FichaStatusGql, {
   description: 'Estado da ficha do checkout (ADR-016)',
 });
 
+/** Mesmos valores do DefaultPaymentMethod da wallet (ADR-017). */
+export enum PaymentMethodGql {
+  BALANCE = 'BALANCE',
+  CARD = 'CARD',
+}
+
+registerEnumType(PaymentMethodGql, {
+  name: 'PaymentMethod',
+  description: 'Como a ficha será paga na leitura (ADR-017)',
+});
+
 @InputType()
 export class FichaLineInput {
   @Field()
@@ -43,6 +54,19 @@ export class CreateFichaInput {
       'Obrigatória: a mesma chave com o mesmo carrinho devolve a mesma ficha. Gere uma nova a cada tentativa de checkout.',
   })
   idempotencyKey: string;
+
+  @Field(() => PaymentMethodGql, {
+    nullable: true,
+    description:
+      'Saldo (só 1 parcela) ou cartão da wallet. Ausente: cobrança pelo gateway, como antes',
+  })
+  paymentMethod?: PaymentMethodGql | null;
+
+  @Field(() => String, {
+    nullable: true,
+    description: 'Cartão da wallet; obrigatório com CARD',
+  })
+  cardId?: string | null;
 }
 
 @InputType()
@@ -108,6 +132,15 @@ export class FichaModel {
     description: 'Fluxo da saga do pedido, para a subscription domainEvents',
   })
   correlationId: string | null;
+
+  @Field(() => PaymentMethodGql, {
+    nullable: true,
+    description: 'Método congelado na ficha',
+  })
+  paymentMethod: PaymentMethodGql | null;
+
+  @Field(() => String, { nullable: true })
+  cardId: string | null;
 }
 
 @ObjectType('RedeemedFicha')
