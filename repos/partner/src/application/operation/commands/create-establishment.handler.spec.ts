@@ -33,8 +33,9 @@ class InMemoryOperationRepository extends OperationRepository {
     this.records.set(operation.id.toJSON(), operation);
   }
 
-  async update(operation: Operation): Promise<void> {
+  async update(operation: Operation): Promise<boolean> {
     this.records.set(operation.id.toJSON(), operation);
+    return true;
   }
 
   async findById(id: Id): Promise<Operation | null> {

@@ -83,19 +83,24 @@ describe('OperationPrismaRepository', () => {
     });
   });
 
-  it('persiste update e preserva ausência confirmada', async () => {
-    const update = jest.fn().mockResolvedValue(persistedRow);
+  it('atualiza somente o Seller esperado e detecta uma escrita concorrente', async () => {
+    const updateMany = jest
+      .fn()
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
     const findUnique = jest.fn().mockResolvedValue(null);
-    const repository = repositoryWith({ update, findUnique });
+    const repository = repositoryWith({ updateMany, findUnique });
     const aggregate = operation();
+    aggregate.selectInitialSeller(new Id('seller-1'));
 
-    await repository.update(aggregate);
+    expect(await repository.update(aggregate, null)).toBe(true);
+    expect(await repository.update(aggregate, null)).toBe(false);
     await expect(
       repository.findById(new Id('operation-missing')),
     ).resolves.toBeNull();
-    expect(update).toHaveBeenCalledWith({
-      where: { id: 'operation-1' },
-      data: { sellerId: null },
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'operation-1', partnerId: 'partner-1', sellerId: null },
+      data: { sellerId: 'seller-1' },
     });
   });
 });

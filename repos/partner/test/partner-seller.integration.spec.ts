@@ -11,7 +11,7 @@ import { Id } from '@tap/kernel/domain';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { ClsModule } from 'nestjs-cls';
 import { randomUUID } from 'node:crypto';
-import { Client, Pool } from 'pg';
+import { Pool } from 'pg';
 import { PrismaClient } from '../generated/prisma/client';
 import {
   ProvisionPartnerSellerCommand,
@@ -20,6 +20,7 @@ import {
 import { PartnerPrismaDirectory } from '../src/infrastructure/repositories/partner-prisma.directory';
 import { PartnerSellerPrismaDirectory } from '../src/infrastructure/repositories/partner-seller-prisma.directory';
 import { PartnerSellerPrismaRepository } from '../src/infrastructure/repositories/partner-seller-prisma.repository';
+import { createPartnerTestDatabase } from './partner-test-database';
 
 const adminUrl = process.env.PARTNER_SELLER_TEST_ADMIN_DATABASE_URL;
 const databaseTests = adminUrl ? describe : describe.skip;
@@ -36,30 +37,8 @@ databaseTests('P-02 PostgreSQL + CLS real', () => {
   let handler: ProvisionPartnerSellerHandler;
 
   beforeAll(async () => {
-    const name = `tap_p02_${randomUUID().replaceAll('-', '')}`;
-    const admin = new Client({ connectionString: adminUrl });
-    try {
-      await admin.connect();
-      await admin.query(`CREATE DATABASE "${name}"`);
-    } finally {
-      await admin.end();
-    }
-    const url = new URL(adminUrl!);
-    url.pathname = `/${name}`;
-    url.searchParams.set('schema', 'partner');
-    const migration = Bun.spawnSync(
-      ['bun', 'x', 'prisma', 'migrate', 'deploy'],
-      {
-        cwd: process.cwd(),
-        env: { ...process.env, DATABASE_URL: url.toString() },
-        stdout: 'pipe',
-        stderr: 'pipe',
-      },
-    );
-    if (migration.exitCode !== 0) {
-      throw new Error(new TextDecoder().decode(migration.stderr));
-    }
-    pool = new Pool({ connectionString: url.toString() });
+    const url = await createPartnerTestDatabase(adminUrl!, 'p02');
+    pool = new Pool({ connectionString: url });
     prisma = new PrismaClient({
       adapter: new PrismaPg(pool, { schema: 'partner' }),
     });
@@ -91,7 +70,6 @@ databaseTests('P-02 PostgreSQL + CLS real', () => {
     relations = new PartnerSellerPrismaRepository(txHost);
     directory = new PartnerSellerPrismaDirectory(txHost);
     handler = new ProvisionPartnerSellerHandler(partners, relations);
-    process.stdout.write(`P-02 test database retained: ${name}\n`);
   }, 60_000);
 
   afterAll(async () => {

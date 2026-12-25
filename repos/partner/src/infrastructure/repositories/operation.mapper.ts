@@ -21,7 +21,7 @@ export class OperationMapper {
 
   static toUpdatePersistence(
     operation: Operation,
-  ): Prisma.OperationUpdateInput {
+  ): Prisma.OperationUpdateManyMutationInput {
     return { sellerId: operation.sellerId?.toJSON() ?? null };
   }
 
