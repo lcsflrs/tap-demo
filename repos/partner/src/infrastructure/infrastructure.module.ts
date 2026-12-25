@@ -15,6 +15,8 @@ import { PartnerSellerRepository } from 'src/domain/repositories/partner-seller.
 import { BarRepository } from 'src/domain/repositories/bar.repository';
 import { OperationRepository } from 'src/domain/repositories/operation.repository';
 import { PartnerRepository } from 'src/domain/repositories/partner.repository';
+import { WorkerIdentityGateway } from 'src/domain/repositories/worker-identity.gateway';
+import { AuthWorkerIdentityGrpcClient } from './clients/auth-worker-identity.grpc-client';
 import { PartnerPrismaModule } from './prisma/prisma-kernel.module';
 import { BarPrismaRepository } from './repositories/bar-prisma.repository';
 import { OperationPrismaRepository } from './repositories/operation-prisma.repository';
@@ -39,6 +41,11 @@ import { PartnerSellerPrismaRepository } from './repositories/partner-seller-pri
     PartnerPrismaDirectory,
     PartnerSellerPrismaDirectory,
     PartnerSellerPrismaRepository,
+    AuthWorkerIdentityGrpcClient,
+    {
+      provide: WorkerIdentityGateway,
+      useExisting: AuthWorkerIdentityGrpcClient,
+    },
     {
       provide: PartnerSellerDirectory,
       useExisting: PartnerSellerPrismaDirectory,
@@ -65,6 +72,7 @@ import { PartnerSellerPrismaRepository } from './repositories/partner-seller-pri
     PartnerDirectory,
     PartnerSellerDirectory,
     PartnerSellerRepository,
+    WorkerIdentityGateway,
     DomainEventStore,
     Outbox,
   ],

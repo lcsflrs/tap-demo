@@ -43,9 +43,37 @@ model Operation {
 
   partner Partner @relation(fields: [partnerId], references: [id], onDelete: Restrict)
   bars    Bar[]
+  workers OperationWorker[]
 
   @@unique([partnerId, name], map: "Operation_partnerId_name_key")
   @@index([partnerId], map: "Operation_partnerId_idx")
+}
+
+model OperationWorker {
+  id            String             @id @default(uuid())
+  operationId   String
+  authSubjectId String
+  role          WorkerRole
+  accessStatus  WorkerAccessStatus @default(INACTIVE)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  operation Operation @relation(fields: [operationId], references: [id], onDelete: Restrict)
+
+  @@index([operationId], map: "OperationWorker_operationId_idx")
+}
+
+enum WorkerRole {
+  READER
+  MOUNTER
+  CASHIER
+  MANAGER
+  DOORMAN
+}
+
+enum WorkerAccessStatus {
+  INACTIVE
+  ACTIVE
 }
 
 model Bar {

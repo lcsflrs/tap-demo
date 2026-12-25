@@ -39,6 +39,14 @@ export class UserPrismaRepository extends UserRepository {
     super();
   }
 
+  async existsById(id: number): Promise<boolean> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async findByEmail(email: string): Promise<UserRecord | null> {
     const row = await this.prisma.user.findUnique({ where: { email } });
     return row ? this.map(row) : null;

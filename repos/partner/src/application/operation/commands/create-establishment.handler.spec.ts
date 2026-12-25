@@ -37,6 +37,10 @@ class InMemoryOperationRepository extends OperationRepository {
     this.records.set(operation.id.toJSON(), operation);
   }
 
+  async saveWorker(): Promise<void> {
+    throw new Error('Unexpected roster change');
+  }
+
   async findById(id: Id): Promise<Operation | null> {
     return this.records.get(id.toJSON()) ?? null;
   }

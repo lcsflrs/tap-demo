@@ -336,3 +336,126 @@ parte deste passo.
 
 Nenhum código de produção foi alterado. Testes não foram reexecutados. A
 próxima implementação é somente o Passo P-02 produtor.
+
+## 2026-12-25 — P-04 e Passo 6 concluídos em `feat/manage-workers`
+
+Base inspecionada em `48342ad`. O Passo 2 já fornecia Worker dentro de
+Operation, matriz de autorização, transições, eventos v1 e portas. O Passo 3
+já persistia Operation e Bar com CLS. Do Passo 4, esta base contém
+`selectInitialSeller`, o evento e a escrita de `sellerId` pelo repositório.
+Não há `SelectOperationSellerHandler` nem argumento `expectedSellerId` nesta
+revisão. A evidência de concorrência abaixo cobre a escrita disponível.
+
+### Entregas e decisões
+
+- **P-04, R-080, R-090 e R-117.** `tap.auth.v1.AuthService/AuthSubjectExists`
+  recebe apenas `string auth_subject_id` e devolve `optional bool exists`.
+  Auth valida a representação canônica de `String(User.id)` usada em `sub`
+  e consulta somente o ID em PostgreSQL. A presença explícita do booleano
+  distingue uma resposta incompleta de `false`. O cliente usa o descritor
+  gerado de `@tap/contracts` e `@grpc/grpc-js`, dependências já usadas no
+  monorepo, para enviar uma tentativa com deadline nativo. Configuração por
+  `AUTH_GRPC_URL` e `AUTH_GRPC_DEADLINE_MS`, padrões `localhost:50053` e
+  `5000`. Só `false` ou `NOT_FOUND` confirmam ausência. `INVALID_ARGUMENT`
+  rejeita o ID. `UNAVAILABLE`, `DEADLINE_EXCEEDED` e resposta incompleta
+  falham sem cadastro. Auth continua síncrono, sem outbox.
+- **R-080, R-082, R-084 e R-117.** `OperationWorker` guarda ID do vínculo,
+  `operationId` com FK e índice, subject opaco, role, acesso e timestamps.
+  Não há referência a Bar ou unicidade do subject. O Partner não entra no
+  roster automaticamente. A leitura por ID ou por Partner reidrata os Workers
+  pelo agregado. `AddWorkerToRoster` cria o vínculo `INACTIVE` após consultar
+  auth. `ChangeWorkerRole` preserva identidade e acesso. Ambos são silenciosos.
+- **R-057, R-058, R-081, R-083, R-085 e R-092.** Aplicam-se as permissões
+  fechadas de READER, MOUNTER, CASHIER, MANAGER e DOORMAN somente quando
+  ativos. Promoter é inválido. Venda, Ficha, montagem e Ticketing permanecem
+  fora do estado e dos eventos do roster.
+- **R-080 e R-117.** `ActivateWorkerOperationalAccess` e
+  `DeactivateWorkerOperationalAccess` publicam respectivamente
+  `operation.worker-access-activated` e `operation.worker-access-deactivated`
+  v1 apenas na transição efetiva. O `DomainEventPublisher` do kernel mantém
+  o `eventId` em `PartnerDomainEvent` e `MessageOutbox`, com producer
+  `partner-service`. Escrita e publicação usam a mesma transação Prisma/CLS
+  via `@Transactional()`. A repetição não escreve nem gera correlação.
+- **Concorrência.** Alterações de role e acesso bloqueiam a linha de Operation
+  com `SELECT ... FOR UPDATE` antes de carregar o roster. Esse lock também
+  coordena a versão do stream com o UPDATE de Seller. O cadastro insere apenas
+  o vínculo novo sem manter esse lock durante a RPC. As alterações escrevem
+  somente o atributo afetado, filtrado por Worker e Operation. A escrita de
+  Seller permanece separada.
+
+### Arquivos alterados e adicionados
+
+- `repos/contracts/` — `proto/auth/v1/auth.proto`, `src/generated/auth/v1/auth.ts`
+  via gerador e `src/auth-subject.spec.ts`. Contratos de order e payment preservados.
+- `repos/auth/` — `src/application/application.module.ts`,
+  `src/application/auth/queries/auth-subject-exists.handler{,.spec}.ts`,
+  `src/domain/repositories/user.repository.ts`,
+  `src/infrastructure/repositories/user-prisma.repository.ts`,
+  `src/infrastructure/entrypoint/auth.grpc-controller.ts`,
+  `src/infrastructure/filters/grpc-exception.filter.ts` e
+  `test/auth-subject.integration.spec.ts`.
+- `repos/partner/` — `package.json`, `.env.example`, `prisma/schema.prisma` e
+  `prisma/migrations/20261225010000_add_operation_worker_roster/migration.sql`.
+  Na raiz, `bun.lock` e este registro.
+- `repos/partner/src/domain/` — `model/operation.aggregate{,.spec}.ts` e
+  `repositories/operation.repository.ts`.
+- `repos/partner/src/application/operation/` — `operation.module.ts`,
+  `worker-roster.ts`, `commands/{add-worker-to-roster,change-worker-role,activate-worker-operational-access,deactivate-worker-operational-access}.handler.ts`,
+  `commands/worker-roster.handlers.spec.ts` e os doubles de OperationRepository em
+  `commands/create-establishment.handler.spec.ts` e
+  `../bar/commands/create-bar.handler.spec.ts`.
+- `repos/partner/src/infrastructure/` — `infrastructure.module.ts`,
+  `clients/auth-worker-identity.grpc-client.ts`,
+  `repositories/operation.mapper{,.spec}.ts` e
+  `repositories/operation-prisma.repository{,.spec}.ts`.
+- `repos/partner/test/` — `failure-of.ts`, `worker-identity-server.ts`,
+  `worker-identity.integration.spec.ts` e `worker-roster.integration.spec.ts`.
+
+### Validações
+
+- Bun 1.3.12, Node 20.20.2, Prisma 7.9.1 e PostgreSQL 18.3 exclusivo em
+  `127.0.0.1:55746`. Cada suíte aplicou `prisma migrate deploy` em banco novo,
+  sem reset. `prisma migrate diff` entre o banco de roster e o schema de
+  partner não encontrou diferenças.
+- Passaram `bun run prisma:generate`, `bun run contracts:generate` com
+  protoc 37.0 da base, `bun run kernel:build`,
+  `bun run --cwd repos/contracts build`, `bun run prisma:validate`,
+  `bun run typecheck`, `bun run build` e `bun run test`.
+- A execução da raiz com `AUTH_TEST_ADMIN_DATABASE_URL`,
+  `ROSTER_TEST_ADMIN_DATABASE_URL`, `PARTNER_TEST_ADMIN_DATABASE_URL` e
+  `PARTNER_SELLER_TEST_ADMIN_DATABASE_URL` teve **224 aprovações, zero falhas
+  e zero pulados**. Foram 16 em auth, 119 em partner, 2 em contracts, 27 no
+  kernel, 22 em order, 33 em payment e 5 em inventory. Gateway e realtime
+  não localizaram testes.
+- Auth exercitou o controller Nest por gRPC contra PostgreSQL. Partner usou
+  um servidor gRPC de teste em porta efêmera para controlar respostas e
+  falhas, inclusive timeout real. Oito cenários de roster usaram CommandBus,
+  Prisma, CLS e publisher reais, com o despacho ao broker desligado.
+  Cobrem FK, múltiplos vínculos, autorização, isolamento, idempotência,
+  concorrência em ambos os sentidos e com Seller, payloads e rollback
+  integral após falha injetada depois do enqueue.
+- Uma verificação adicional com os dois serviços em processos separados
+  usou o cliente real de partner e o servidor real de auth, nos bancos
+  `tap_roster_d2211308c29b4ba19820a3e6603c6697` e
+  `tap_auth_67c50fb6870c471db2de402923fa33b8`. ID inválido e ausente foram
+  recusados. Três ativações simultâneas do CASHIER confirmado deixaram um
+  único evento e uma entrada na outbox.
+- **Ambiente Windows.** Antes de editar auth, `bun run format:check` já
+  apontava 21 fontes CRLF. Após as mudanças, os 16 arquivos intocados de
+  auth continuaram com CRLF no checkout e LF no índice. Neles,
+  `bun run lint` apontou 658 ocorrências de remoção de CR e
+  `bun run format:check` falhou. Ambos passaram na cópia temporária das
+  mesmas fontes com os finais de linha do índice. Nenhuma reformatação de
+  código alheio foi aplicada na worktree.
+
+### Integração e continuidade
+
+Conciliar aditivamente as dependências, variáveis e providers do Passo 5 em
+`repos/partner/package.json`, `.env.example`, `src/infrastructure/infrastructure.module.ts`,
+`bun.lock`, schema/migrations e neste registro. Preservar a escrita condicional
+por `expectedSellerId` se existir na base integrada, junto de `saveWorker`.
+Regenerar contratos a partir dos protos combinados e repetir o teste de
+concorrência com o handler do Passo 4 quando disponível. A parte de roster
+está pronta para o Passo 7. O aceite global desse passo requer confirmar os
+Passos 4 e 5 na base integrada. Nenhuma API pública, P-05 ou consulta dos
+Passos 7 e 8 foi adicionada.

@@ -204,6 +204,28 @@ describe('Operation aggregate', () => {
     ).toBe(false);
   });
 
+  it('recusa alterações por outra Operation e roles fora do contrato', () => {
+    const owner = operation('owner');
+    const other = operation('other');
+    const id = Id.generate();
+    owner.addWorker(id, Id.generate(), WorkerRole.READER);
+    const before = owner.toJSON();
+    expect(() => other.changeWorkerRole(id, WorkerRole.MANAGER)).toThrow(
+      /not in this Operation/,
+    );
+    expect(() => other.activateWorker(id)).toThrow(/not in this Operation/);
+    expect(() => other.deactivateWorker(id)).toThrow(/not in this Operation/);
+    for (const role of ['PROMOTER', 'reader', 'ADMIN', '']) {
+      expect(() => owner.changeWorkerRole(id, role as WorkerRole)).toThrow(
+        /Unsupported worker role/,
+      );
+    }
+    expect(owner.toJSON()).toEqual(before);
+    expect(other.roster).toEqual([]);
+    expect(other.pullDomainEvents()).toEqual([]);
+    expect(owner.pullDomainEvents()).toEqual([]);
+  });
+
   it('muda a role preservando identidade e estado de acesso', () => {
     const aggregate = operation();
     const workerId = new Id('worker-1');
@@ -256,6 +278,12 @@ describe('Operation aggregate', () => {
 
     aggregate.deactivateWorker(workerId);
     const [deactivated] = aggregate.pullDomainEvents();
+    expect(
+      aggregate.authorize(
+        workerId,
+        OperationalAction.START_IN_PERSON_CONSUMPTION_SALE,
+      ),
+    ).toBe(false);
     expect(deactivated).toBeInstanceOf(WorkerOperationalAccessDeactivatedEvent);
     expect(deactivated.eventType).toBe(
       OPERATION_WORKER_ACCESS_DEACTIVATED_ROUTING_KEY,
