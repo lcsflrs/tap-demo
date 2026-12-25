@@ -184,6 +184,35 @@ databaseTests('P-02 produtor com PostgreSQL e CLS', () => {
     ).toBe(2);
   });
 
+  it('R-006 reconcilia a reserva idêntica que ficou pendente após a confirmação concorrente', async () => {
+    const input = business();
+    input.business.cnpj = '11.444.777/0001-61';
+    gateway.find = async () => new Id('confirmed-business');
+    const first = new RegisterSellerCommand(randomUUID(), input);
+    const result = await execute(first);
+    const confirmed = await prisma.sellerRegistrationRequest.findUniqueOrThrow({
+      where: { idempotencyKey: first.idempotencyKey },
+    });
+    // A segunda reserva só ficou visível após o UPDATE da primeira.
+    const retry = new RegisterSellerCommand(randomUUID(), input);
+    const where = { idempotencyKey: retry.idempotencyKey };
+    await prisma.sellerRegistrationRequest.create({
+      data: {
+        ...where,
+        requestHash: confirmed.requestHash,
+        sellerId: result.sellerId,
+      },
+    });
+    gateway.find = async () => {
+      throw new Error('Unexpected GET');
+    };
+    expect(await execute(retry)).toEqual(result);
+    const recovered = await prisma.sellerRegistrationRequest.findUniqueOrThrow({
+      where,
+    });
+    expect(recovered.confirmedAt).toEqual(confirmed.confirmedAt);
+  });
+
   it('R-006 um CNPJ já registrado não confirma outro representante', async () => {
     const pj = business();
     pj.business.cnpj = '04.252.011/0001-10';

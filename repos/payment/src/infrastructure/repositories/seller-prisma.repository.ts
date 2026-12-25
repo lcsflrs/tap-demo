@@ -92,9 +92,19 @@ export class SellerPrismaRepository extends SellerRepository {
         'Seller registration key already used for another request',
       );
     }
+    // A concurrent reservation can commit after confirm() updated matching keys.
+    // Only reuse proof from the same Seller, provider scope and request hash.
+    if (seller.providerSellerId && confirmedAt && !request.confirmedAt) {
+      await tx.sellerRegistrationRequest.updateMany({
+        where: { idempotencyKey: key, confirmedAt: null },
+        data: { confirmedAt },
+      });
+    }
     return {
       sellerId: new Id(seller.id),
-      confirmed: Boolean(seller.providerSellerId && request.confirmedAt),
+      confirmed: Boolean(
+        seller.providerSellerId && (request.confirmedAt || confirmedAt),
+      ),
     };
   }
 
