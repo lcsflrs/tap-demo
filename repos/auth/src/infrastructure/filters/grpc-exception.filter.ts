@@ -7,6 +7,7 @@ import {
   HttpException,
   HttpStatus,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { RpcException } from "@nestjs/microservices";
 import { Observable, throwError } from "rxjs";
@@ -30,6 +31,13 @@ export class GrpcExceptionFilter implements ExceptionFilter {
       return throwError(() => ({
         code: status.INVALID_ARGUMENT,
         message: text,
+      }));
+    }
+
+    if (exception instanceof ServiceUnavailableException) {
+      return throwError(() => ({
+        code: status.UNAVAILABLE,
+        message: exception.message,
       }));
     }
 

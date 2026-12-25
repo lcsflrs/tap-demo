@@ -1,7 +1,9 @@
 import { Controller, UseFilters } from "@nestjs/common";
-import { CommandBus } from "@nestjs/cqrs";
+import { CommandBus, QueryBus } from "@nestjs/cqrs";
 import { GrpcMethod } from "@nestjs/microservices";
 import type {
+  AuthSubjectExistsRequest,
+  AuthSubjectExistsResponse,
   RequestEmailOtpRequest,
   RequestEmailOtpResponse,
   SignInGoogleRequest,
@@ -11,6 +13,7 @@ import type {
 import { RequestEmailOtpCommand } from "src/application/auth/commands/request-email-otp.handler";
 import { SignInGoogleCommand } from "src/application/auth/commands/sign-in-google.handler";
 import { VerifyEmailOtpCommand } from "src/application/auth/commands/verify-email-otp.handler";
+import { AuthSubjectExistsQuery } from "src/application/auth/queries/auth-subject-exists.handler";
 import { GrpcExceptionFilter } from "../filters/grpc-exception.filter";
 import {
   mapRequestEmailOtpToProto,
@@ -20,7 +23,20 @@ import {
 @Controller()
 @UseFilters(GrpcExceptionFilter)
 export class AuthGrpcController {
-  constructor(private readonly commandBus: CommandBus) {}
+  constructor(
+    private readonly commandBus: CommandBus,
+    private readonly queryBus: QueryBus,
+  ) {}
+
+  @GrpcMethod("AuthService", "AuthSubjectExists")
+  async authSubjectExists(
+    request: AuthSubjectExistsRequest,
+  ): Promise<AuthSubjectExistsResponse> {
+    const exists = await this.queryBus.execute(
+      new AuthSubjectExistsQuery(request.authSubjectId),
+    );
+    return { exists };
+  }
 
   @GrpcMethod("AuthService", "RequestEmailOtp")
   async requestEmailOtp(

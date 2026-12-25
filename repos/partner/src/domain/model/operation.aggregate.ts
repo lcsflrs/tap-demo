@@ -17,6 +17,8 @@ export type OperationSnapshot = {
   workers: WorkerSnapshot[];
 };
 
+export class WorkerNotFoundError extends Error {}
+
 export class Operation extends AggregateRoot {
   private constructor(
     id: Id,
@@ -92,10 +94,10 @@ export class Operation extends AggregateRoot {
     this.requireWorker(workerId).changeRole(role);
   }
 
-  activateWorker(workerId: Id): void {
+  activateWorker(workerId: Id): boolean {
     const worker = this.requireWorker(workerId);
     if (!worker.activate()) {
-      return;
+      return false;
     }
 
     this.apply(
@@ -106,12 +108,13 @@ export class Operation extends AggregateRoot {
         worker.role,
       ),
     );
+    return true;
   }
 
-  deactivateWorker(workerId: Id): void {
+  deactivateWorker(workerId: Id): boolean {
     const worker = this.requireWorker(workerId);
     if (!worker.deactivate()) {
-      return;
+      return false;
     }
 
     this.apply(
@@ -122,6 +125,11 @@ export class Operation extends AggregateRoot {
         worker.role,
       ),
     );
+    return true;
+  }
+
+  workerSnapshot(workerId: Id): WorkerSnapshot {
+    return this.requireWorker(workerId).toJSON();
   }
 
   authorize(workerId: Id, action: OperationalAction): boolean {
@@ -177,7 +185,9 @@ export class Operation extends AggregateRoot {
   private requireWorker(workerId: Id): Worker {
     const worker = this.findWorker(workerId);
     if (!worker) {
-      throw new Error(`Worker ${workerId.toJSON()} is not in this Operation`);
+      throw new WorkerNotFoundError(
+        `Worker ${workerId.toJSON()} is not in this Operation`,
+      );
     }
     return worker;
   }

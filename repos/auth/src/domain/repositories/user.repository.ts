@@ -17,6 +17,7 @@ export type UpsertUserInput = {
 };
 
 export abstract class UserRepository {
+  abstract existsById(id: number): Promise<boolean>;
   abstract findByEmail(email: string): Promise<UserRecord | null>;
   abstract upsertByEmail(input: UpsertUserInput): Promise<UserRecord>;
 }

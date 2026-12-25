@@ -71,6 +71,15 @@ export interface SignInGoogleRequest {
   accessToken: string;
 }
 
+export interface AuthSubjectExistsRequest {
+  authSubjectId: string;
+}
+
+export interface AuthSubjectExistsResponse {
+  /** Ausência do campo não confirma que o subject é inexistente. */
+  exists?: boolean | undefined;
+}
+
 export interface AuthUser {
   id: number;
   name: string;
@@ -269,6 +278,80 @@ export const SignInGoogleRequest: MessageFns<SignInGoogleRequest> = {
   },
 };
 
+function createBaseAuthSubjectExistsRequest(): AuthSubjectExistsRequest {
+  return { authSubjectId: "" };
+}
+
+export const AuthSubjectExistsRequest: MessageFns<AuthSubjectExistsRequest> = {
+  encode(message: AuthSubjectExistsRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.authSubjectId !== "") {
+      writer.uint32(10).string(message.authSubjectId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AuthSubjectExistsRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseAuthSubjectExistsRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.authSubjectId = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseAuthSubjectExistsResponse(): AuthSubjectExistsResponse {
+  return {};
+}
+
+export const AuthSubjectExistsResponse: MessageFns<AuthSubjectExistsResponse> = {
+  encode(message: AuthSubjectExistsResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.exists !== undefined) {
+      writer.uint32(8).bool(message.exists);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AuthSubjectExistsResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseAuthSubjectExistsResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.exists = reader.bool();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
 function createBaseAuthUser(): AuthUser {
   return { id: 0, name: "", email: "" };
 }
@@ -432,6 +515,8 @@ export interface AuthServiceClient {
   verifyEmailOtp(request: VerifyEmailOtpRequest): Observable<SignInResponse>;
 
   signInGoogle(request: SignInGoogleRequest): Observable<SignInResponse>;
+
+  authSubjectExists(request: AuthSubjectExistsRequest): Observable<AuthSubjectExistsResponse>;
 }
 
 export interface AuthServiceController {
@@ -442,11 +527,15 @@ export interface AuthServiceController {
   verifyEmailOtp(request: VerifyEmailOtpRequest): Promise<SignInResponse> | Observable<SignInResponse> | SignInResponse;
 
   signInGoogle(request: SignInGoogleRequest): Promise<SignInResponse> | Observable<SignInResponse> | SignInResponse;
+
+  authSubjectExists(
+    request: AuthSubjectExistsRequest,
+  ): Promise<AuthSubjectExistsResponse> | Observable<AuthSubjectExistsResponse> | AuthSubjectExistsResponse;
 }
 
 export function AuthServiceControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["requestEmailOtp", "verifyEmailOtp", "signInGoogle"];
+    const grpcMethods: string[] = ["requestEmailOtp", "verifyEmailOtp", "signInGoogle", "authSubjectExists"];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("AuthService", method)(constructor.prototype[method], method, descriptor);
@@ -493,12 +582,24 @@ export const AuthServiceService = {
     responseSerialize: (value: SignInResponse): Buffer => Buffer.from(SignInResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): SignInResponse => SignInResponse.decode(value),
   },
+  authSubjectExists: {
+    path: "/tap.auth.v1.AuthService/AuthSubjectExists" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: AuthSubjectExistsRequest): Buffer =>
+      Buffer.from(AuthSubjectExistsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): AuthSubjectExistsRequest => AuthSubjectExistsRequest.decode(value),
+    responseSerialize: (value: AuthSubjectExistsResponse): Buffer =>
+      Buffer.from(AuthSubjectExistsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): AuthSubjectExistsResponse => AuthSubjectExistsResponse.decode(value),
+  },
 } as const;
 
 export interface AuthServiceServer extends UntypedServiceImplementation {
   requestEmailOtp: handleUnaryCall<RequestEmailOtpRequest, RequestEmailOtpResponse>;
   verifyEmailOtp: handleUnaryCall<VerifyEmailOtpRequest, SignInResponse>;
   signInGoogle: handleUnaryCall<SignInGoogleRequest, SignInResponse>;
+  authSubjectExists: handleUnaryCall<AuthSubjectExistsRequest, AuthSubjectExistsResponse>;
 }
 
 export interface MessageFns<T> {

@@ -28,6 +28,15 @@ message SignInGoogleRequest {
   string access_token = 1;
 }
 
+message AuthSubjectExistsRequest {
+  string auth_subject_id = 1;
+}
+
+message AuthSubjectExistsResponse {
+  // Ausência do campo não confirma que o subject é inexistente.
+  optional bool exists = 1;
+}
+
 message AuthUser {
   int32 id = 1;
   string name = 2;
@@ -47,4 +56,5 @@ service AuthService {
   rpc RequestEmailOtp(RequestEmailOtpRequest) returns (RequestEmailOtpResponse);
   rpc VerifyEmailOtp(VerifyEmailOtpRequest) returns (SignInResponse);
   rpc SignInGoogle(SignInGoogleRequest) returns (SignInResponse);
+  rpc AuthSubjectExists(AuthSubjectExistsRequest) returns (AuthSubjectExistsResponse);
 }

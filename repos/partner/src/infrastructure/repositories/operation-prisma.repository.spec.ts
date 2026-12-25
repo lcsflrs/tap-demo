@@ -13,6 +13,7 @@ const persistedRow = {
   name: 'Operação',
   kind: OperationKind.ESTABLISHMENT,
   sellerId: null,
+  workers: [],
   createdAt: new Date('2026-09-02T01:00:00.000Z'),
   updatedAt: new Date('2026-09-02T01:00:00.000Z'),
 };
@@ -73,12 +74,14 @@ describe('OperationPrismaRepository', () => {
 
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: 'operation-1' },
+      include: { workers: true },
     });
     expect(count).toHaveBeenCalledWith({
       where: { partnerId: 'partner-1', name: 'Operação' },
     });
     expect(findMany).toHaveBeenCalledWith({
       where: { partnerId: 'partner-1' },
+      include: { workers: true },
       orderBy: { createdAt: 'asc' },
     });
   });

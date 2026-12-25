@@ -1,5 +1,6 @@
 {
   "lockfileVersion": 1,
+  "configVersion": 0,
   "workspaces": {
     "": {
       "name": "tap-eda",
@@ -258,6 +259,7 @@
       "dependencies": {
         "@apollo/server": "^5.5.0",
         "@as-integrations/express5": "^1.1.2",
+        "@grpc/grpc-js": "^1.12.6",
         "@nestjs-cls/transactional": "^3.2.0",
         "@nestjs-cls/transactional-adapter-prisma": "^1.3.4",
         "@nestjs/apollo": "^13.2.5",
@@ -269,6 +271,7 @@
         "@nestjs/platform-express": "^11.1.19",
         "@prisma/adapter-pg": "^7.7.0",
         "@prisma/client": "^7.7.0",
+        "@tap/contracts": "workspace:*",
         "@tap/kernel": "workspace:*",
         "amqp-connection-manager": "^5.0.0",
         "amqplib": "^1.0.3",
