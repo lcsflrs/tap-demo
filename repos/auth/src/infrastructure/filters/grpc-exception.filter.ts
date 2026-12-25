@@ -3,10 +3,12 @@ import {
   ArgumentsHost,
   BadRequestException,
   Catch,
+  ConflictException,
   ExceptionFilter,
   HttpException,
   HttpStatus,
   NotFoundException,
+  PreconditionFailedException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { RpcException } from "@nestjs/microservices";
@@ -37,6 +39,21 @@ export class GrpcExceptionFilter implements ExceptionFilter {
     if (exception instanceof NotFoundException) {
       return throwError(() => ({
         code: status.NOT_FOUND,
+        message: exception.message,
+      }));
+    }
+
+    // CPF de outra conta / cadastro já concluído (US-33a, ADR-018).
+    if (exception instanceof ConflictException) {
+      return throwError(() => ({
+        code: status.ALREADY_EXISTS,
+        message: exception.message,
+      }));
+    }
+
+    if (exception instanceof PreconditionFailedException) {
+      return throwError(() => ({
+        code: status.FAILED_PRECONDITION,
         message: exception.message,
       }));
     }

@@ -2,10 +2,36 @@ import { Injectable } from "@nestjs/common";
 import { PrismaClient } from "../../../generated/prisma/client";
 import { AuthUserStatus } from "src/domain/model/auth-user-status.enum";
 import {
+  CompletePendentDataOutcome,
+  DocumentTakenError,
   UpsertUserInput,
   UserRecord,
   UserRepository,
 } from "src/domain/repositories/user.repository";
+
+/** Falha ao gravar o cadastro, sem a mensagem original (que pode citar dados). */
+export class PendentDataWriteError extends Error {
+  constructor() {
+    super("Could not save pendent data");
+    this.name = "PendentDataWriteError";
+  }
+}
+
+function violatesDocumentUnique(err: unknown): boolean {
+  const e = err as {
+    code?: string;
+    meta?: {
+      target?: unknown;
+      driverAdapterError?: {
+        cause?: { constraint?: { fields?: unknown } };
+      };
+    };
+  };
+  if (e?.code !== "P2002") return false;
+  const fields =
+    e.meta?.driverAdapterError?.cause?.constraint?.fields ?? e.meta?.target;
+  return Array.isArray(fields) && fields.includes("document");
+}
 
 @Injectable()
 export class UserPrismaRepository extends UserRepository {
@@ -27,7 +53,8 @@ export class UserPrismaRepository extends UserRepository {
         name: input.name.trim(),
         image: input.image ?? null,
         googleSub: input.googleSub ?? null,
-        status: AuthUserStatus.READY,
+        // Sem CPF e telefone ainda (ADR-018).
+        status: AuthUserStatus.PENDENT,
       },
       update: {
         name: input.name.trim(),
@@ -38,6 +65,34 @@ export class UserPrismaRepository extends UserRepository {
     return this.map(row);
   }
 
+  async findById(id: number): Promise<UserRecord | null> {
+    const row = await this.prisma.user.findUnique({ where: { id } });
+    return row ? this.map(row) : null;
+  }
+
+  async completePendentData(input: {
+    id: number;
+    document: string;
+    phone: string;
+  }): Promise<CompletePendentDataOutcome> {
+    try {
+      // Condicional (ADR-018, decisão 6): só grava enquanto falta dado, então
+      // dois envios concorrentes não sobrescrevem um cadastro já concluído.
+      const { count } = await this.prisma.user.updateMany({
+        where: { id: input.id, OR: [{ document: null }, { phone: null }] },
+        data: {
+          document: input.document,
+          phone: input.phone,
+          status: AuthUserStatus.READY,
+        },
+      });
+      return count === 1 ? "COMPLETED" : "ALREADY_COMPLETED";
+    } catch (err) {
+      if (violatesDocumentUnique(err)) throw new DocumentTakenError();
+      throw new PendentDataWriteError();
+    }
+  }
+
   private map(row: {
     id: number;
     email: string;
@@ -45,6 +100,8 @@ export class UserPrismaRepository extends UserRepository {
     image: string | null;
     status: string;
     googleSub: string | null;
+    document: string | null;
+    phone: string | null;
   }): UserRecord {
     return {
       id: row.id,
@@ -53,6 +110,8 @@ export class UserPrismaRepository extends UserRepository {
       image: row.image,
       status: row.status as AuthUserStatus,
       googleSub: row.googleSub,
+      document: row.document,
+      phone: row.phone,
     };
   }
 }

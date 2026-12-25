@@ -49,8 +49,20 @@ message SignInResponse {
   bool has_credit_card = 5;
 }
 
+// CPF e telefone do cliente (US-33a, ADR-018). O gateway passa o id do
+// usuário tirado do JWT. Responde com token novo (o JWT carrega o status).
+// Erros: INVALID_ARGUMENT (dado inválido), ALREADY_EXISTS (CPF de outra
+// conta), FAILED_PRECONDITION (cadastro concluído com outros dados),
+// NOT_FOUND (usuário). Nenhuma mensagem leva o CPF ou o telefone.
+message SubmitPendentDataRequest {
+  int32 user_id = 1;
+  string document = 2;
+  string phone = 3;
+}
+
 service AuthService {
   rpc RequestEmailOtp(RequestEmailOtpRequest) returns (RequestEmailOtpResponse);
   rpc VerifyEmailOtp(VerifyEmailOtpRequest) returns (SignInResponse);
   rpc SignInGoogle(SignInGoogleRequest) returns (SignInResponse);
+  rpc SubmitPendentData(SubmitPendentDataRequest) returns (SignInResponse);
 }

@@ -30,7 +30,11 @@ async function runScript(sql: string): Promise<void> {
 
 function migrationsSql(): string {
   const dir = join(__dirname, "../../prisma/migrations");
-  return ["20260811043500_init", "20261218120000_email_otp_request_ip"]
+  return [
+    "20260811043500_init",
+    "20261218120000_email_otp_request_ip",
+    "20261219130000_user_pendent_data",
+  ]
     .map((m) => readFileSync(join(dir, m, "migration.sql"), "utf8"))
     .join("\n");
 }

@@ -6,10 +6,12 @@ import type {
   RequestEmailOtpResponse,
   SignInGoogleRequest,
   SignInResponse,
+  SubmitPendentDataRequest,
   VerifyEmailOtpRequest,
 } from "@tap/contracts/auth/v1";
 import { RequestEmailOtpCommand } from "src/application/auth/commands/request-email-otp.handler";
 import { SignInGoogleCommand } from "src/application/auth/commands/sign-in-google.handler";
+import { SubmitPendentDataCommand } from "src/application/auth/commands/submit-pendent-data.handler";
 import { VerifyEmailOtpCommand } from "src/application/auth/commands/verify-email-otp.handler";
 import { GrpcExceptionFilter } from "../filters/grpc-exception.filter";
 import {
@@ -50,6 +52,20 @@ export class AuthGrpcController {
   async signInGoogle(request: SignInGoogleRequest): Promise<SignInResponse> {
     const result = await this.commandBus.execute(
       new SignInGoogleCommand(request.accessToken),
+    );
+    return mapSignInToProto(result);
+  }
+
+  @GrpcMethod("AuthService", "SubmitPendentData")
+  async submitPendentData(
+    request: SubmitPendentDataRequest,
+  ): Promise<SignInResponse> {
+    const result = await this.commandBus.execute(
+      new SubmitPendentDataCommand(
+        request.userId,
+        request.document,
+        request.phone,
+      ),
     );
     return mapSignInToProto(result);
   }

@@ -17,6 +17,11 @@
 2. **Dados pendentes no `auth`:** CPF e telefone no cadastro do cliente, com validação no servidor. O login informa se faltam dados.
 3. O webclient deixa de chamar o legado: saem `axios`, `tap-api.ts` e `VITE_TAP_API_URL`.
 
+## Andamento
+
+- **US-33a (feita):** dados pendentes no `auth` ([ADR-018](../adr/ADR-018-dados-do-cadastro-no-auth.md)). Atende o critério 2. O webclient já não chama `POST /signin/pendent-data`.
+- **US-33b (aberta):** recarga PIX no `payment` (porta `PixGateway`, stub em dev, crédito único por transação na consulta `GetPixStatus`) e remoção de `axios`, `tap-api.ts` e `VITE_TAP_API_URL`. Atende os critérios 1 e 3.
+
 ## Critérios de aceite
 
 1. Uma recarga paga credita o saldo uma única vez.

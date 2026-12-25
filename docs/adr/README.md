@@ -23,6 +23,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-015](./ADR-015-compra-do-webclient-pelo-eda.md) | Compra do webclient migra para o EDA: catálogo do `inventory` pelo gateway e QR lido no balcão vira pedido | Aceito |
 | [ADR-016](./ADR-016-ficha-no-order-e-leitura-pelo-operador.md) | Ficha no `order` com preço congelado; a leitura pelo operador (claim interino do `auth`) cria o pedido | Aceito |
 | [ADR-017](./ADR-017-saldo-e-metodo-de-pagamento-na-saga.md) | Método escolhido na ficha; saldo na wallet debitado na saga; comando velho não é cobrado | Aceito |
+| [ADR-018](./ADR-018-dados-do-cadastro-no-auth.md) | CPF e telefone no `auth`, um CPF por conta; status derivado dos dados | Aceito |
 
 ## Como registrar uma nova decisão
 

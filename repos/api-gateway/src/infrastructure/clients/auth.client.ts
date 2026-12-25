@@ -15,6 +15,7 @@ import {
 import type { ClientGrpc } from '@nestjs/microservices';
 import type { AuthServiceClient } from '@tap/contracts/auth/v1';
 import { AuthUserStatus as ProtoStatus } from '@tap/contracts/auth/v1';
+import { GraphQLError } from 'graphql';
 import { firstValueFrom, timeout, TimeoutError } from 'rxjs';
 import {
   AuthUserStatusGql,
@@ -23,6 +24,31 @@ import {
 } from '../../application/auth/dto/auth.models';
 
 const RPC_TIMEOUT_MS = 10_000;
+
+/**
+ * Erros do cadastro com código estável para o webclient (ADR-018, decisão 7).
+ * Mensagens fixas: nunca repassam o texto do auth.
+ */
+const PENDENT_DATA_ERRORS: Partial<
+  Record<status, { code: string; message: string }>
+> = {
+  [status.ALREADY_EXISTS]: {
+    code: 'DOCUMENT_TAKEN',
+    message: 'Este CPF já está cadastrado em outra conta.',
+  },
+  [status.FAILED_PRECONDITION]: {
+    code: 'ALREADY_COMPLETED',
+    message: 'Seu cadastro já foi concluído. Entre de novo para continuar.',
+  },
+  [status.INVALID_ARGUMENT]: {
+    code: 'INVALID_PENDENT_DATA',
+    message: 'CPF ou telefone inválido.',
+  },
+  [status.NOT_FOUND]: {
+    code: 'UNAUTHENTICATED',
+    message: 'Sua sessão expirou. Entre de novo.',
+  },
+};
 
 @Injectable()
 export class AuthClient implements OnModuleInit {
@@ -78,6 +104,29 @@ export class AuthClient implements OnModuleInit {
       return this.mapSignIn(response);
     } catch (err) {
       throw this.translate(err, 'signInGoogle');
+    }
+  }
+
+  async submitPendentData(
+    userId: number,
+    document: string,
+    phone: string,
+  ): Promise<SignInPayload> {
+    try {
+      const response = await firstValueFrom(
+        this.authService
+          .submitPendentData({ userId, document, phone })
+          .pipe(timeout(RPC_TIMEOUT_MS)),
+      );
+      return this.mapSignIn(response);
+    } catch (err) {
+      const known = PENDENT_DATA_ERRORS[this.asGrpcError(err)?.code ?? -1];
+      if (known) {
+        return Promise.reject(
+          new GraphQLError(known.message, { extensions: { code: known.code } }),
+        );
+      }
+      throw this.translate(err, 'submitPendentData');
     }
   }
 

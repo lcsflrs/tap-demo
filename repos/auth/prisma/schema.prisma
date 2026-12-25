@@ -20,6 +20,10 @@ model User {
   image     String?
   status    AuthUserStatus @default(PENDENT)
   googleSub String?        @unique
+  /// CPF, só os 11 dígitos (ADR-018). Nunca em log. CHECK de formato na migration.
+  document  String?        @unique
+  /// Celular com DDD, 11 dígitos (ADR-018). CHECK de formato na migration.
+  phone     String?
   createdAt DateTime       @default(now())
   updatedAt DateTime       @updatedAt
 }

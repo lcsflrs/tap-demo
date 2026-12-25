@@ -5,6 +5,7 @@ import {
   operatorJwtTtlSeconds,
 } from "../config/operator-access";
 import { resolveSecret } from "../config/runtime-env";
+import { statusOf } from "src/domain/model/pendent-data";
 import type { UserRecord } from "src/domain/repositories/user.repository";
 
 const DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 7;
@@ -46,7 +47,7 @@ export class AuthJwtService {
         sub: String(user.id),
         email: user.email,
         name: user.name,
-        status: user.status,
+        status: statusOf(user),
         ...(operator ? { operator: true } : {}),
         iss: "tap-auth",
         iat: now,

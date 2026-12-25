@@ -44,3 +44,22 @@ export const SIGN_IN_GOOGLE = gql`
     }
   }
 `;
+
+/** CPF e telefone no auth (ADR-018); devolve a sessão nova. */
+export const SUBMIT_PENDENT_DATA = gql`
+  mutation SubmitPendentData($input: SubmitPendentDataInput!) {
+    submitPendentData(input: $input) {
+      token
+      status
+      pendent
+      hasCreditCard
+      user {
+        id
+        name
+        email
+        image
+        operator
+      }
+    }
+  }
+`;

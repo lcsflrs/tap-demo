@@ -9,7 +9,7 @@ Monorepo de um sistema event-driven de e-commerce. Cada pasta em `repos/` é um 
 ```
 repos/
 ├── api-gateway/      # BFF GraphQL (porta 4001). Sem DB, sem broker: delega writes/reads ao order/auth/payment via gRPC e lê o catálogo do inventory.
-├── auth/             # Identity síncrono (porta 4006, gRPC :50053). OTP email + Google. Sem RabbitMQ/outbox (ADR-007). Segredos e envio do OTP: ADR-012.
+├── auth/             # Identity síncrono (porta 4006, gRPC :50053). OTP email + Google. Sem RabbitMQ/outbox (ADR-007). Segredos e envio do OTP: ADR-012. CPF e telefone do cliente: ADR-018.
 ├── contracts/        # Contratos protobuf compartilhados (@tap/contracts). Fonte: repos/contracts/proto/.
 ├── kernel/           # Scaffolding EDA compartilhado (@tap/kernel). Outbox, envelope, VOs, adapters Prisma/RabbitMQ.
 ├── order/            # Orquestrador da saga (porta 4002). GraphQL + CQRS + Outbox + Prisma. Emite comandos order.* e reage a fatos.

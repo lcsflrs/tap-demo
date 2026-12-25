@@ -98,6 +98,19 @@ export interface SignInResponse {
   hasCreditCard: boolean;
 }
 
+/**
+ * CPF e telefone do cliente (US-33a, ADR-018). O gateway passa o id do
+ * usuário tirado do JWT. Responde com token novo (o JWT carrega o status).
+ * Erros: INVALID_ARGUMENT (dado inválido), ALREADY_EXISTS (CPF de outra
+ * conta), FAILED_PRECONDITION (cadastro concluído com outros dados),
+ * NOT_FOUND (usuário). Nenhuma mensagem leva o CPF ou o telefone.
+ */
+export interface SubmitPendentDataRequest {
+  userId: number;
+  document: string;
+  phone: string;
+}
+
 export const TAP_AUTH_V1_PACKAGE_NAME = "tap.auth.v1";
 
 function createBaseRequestEmailOtpRequest(): RequestEmailOtpRequest {
@@ -460,12 +473,73 @@ export const SignInResponse: MessageFns<SignInResponse> = {
   },
 };
 
+function createBaseSubmitPendentDataRequest(): SubmitPendentDataRequest {
+  return { userId: 0, document: "", phone: "" };
+}
+
+export const SubmitPendentDataRequest: MessageFns<SubmitPendentDataRequest> = {
+  encode(message: SubmitPendentDataRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.userId !== 0) {
+      writer.uint32(8).int32(message.userId);
+    }
+    if (message.document !== "") {
+      writer.uint32(18).string(message.document);
+    }
+    if (message.phone !== "") {
+      writer.uint32(26).string(message.phone);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): SubmitPendentDataRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseSubmitPendentDataRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.userId = reader.int32();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.document = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.phone = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
 export interface AuthServiceClient {
   requestEmailOtp(request: RequestEmailOtpRequest): Observable<RequestEmailOtpResponse>;
 
   verifyEmailOtp(request: VerifyEmailOtpRequest): Observable<SignInResponse>;
 
   signInGoogle(request: SignInGoogleRequest): Observable<SignInResponse>;
+
+  submitPendentData(request: SubmitPendentDataRequest): Observable<SignInResponse>;
 }
 
 export interface AuthServiceController {
@@ -476,11 +550,15 @@ export interface AuthServiceController {
   verifyEmailOtp(request: VerifyEmailOtpRequest): Promise<SignInResponse> | Observable<SignInResponse> | SignInResponse;
 
   signInGoogle(request: SignInGoogleRequest): Promise<SignInResponse> | Observable<SignInResponse> | SignInResponse;
+
+  submitPendentData(
+    request: SubmitPendentDataRequest,
+  ): Promise<SignInResponse> | Observable<SignInResponse> | SignInResponse;
 }
 
 export function AuthServiceControllerMethods() {
   return function (constructor: Function) {
-    const grpcMethods: string[] = ["requestEmailOtp", "verifyEmailOtp", "signInGoogle"];
+    const grpcMethods: string[] = ["requestEmailOtp", "verifyEmailOtp", "signInGoogle", "submitPendentData"];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
       GrpcMethod("AuthService", method)(constructor.prototype[method], method, descriptor);
@@ -527,12 +605,23 @@ export const AuthServiceService = {
     responseSerialize: (value: SignInResponse): Buffer => Buffer.from(SignInResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): SignInResponse => SignInResponse.decode(value),
   },
+  submitPendentData: {
+    path: "/tap.auth.v1.AuthService/SubmitPendentData" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: SubmitPendentDataRequest): Buffer =>
+      Buffer.from(SubmitPendentDataRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): SubmitPendentDataRequest => SubmitPendentDataRequest.decode(value),
+    responseSerialize: (value: SignInResponse): Buffer => Buffer.from(SignInResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): SignInResponse => SignInResponse.decode(value),
+  },
 } as const;
 
 export interface AuthServiceServer extends UntypedServiceImplementation {
   requestEmailOtp: handleUnaryCall<RequestEmailOtpRequest, RequestEmailOtpResponse>;
   verifyEmailOtp: handleUnaryCall<VerifyEmailOtpRequest, SignInResponse>;
   signInGoogle: handleUnaryCall<SignInGoogleRequest, SignInResponse>;
+  submitPendentData: handleUnaryCall<SubmitPendentDataRequest, SignInResponse>;
 }
 
 export interface MessageFns<T> {

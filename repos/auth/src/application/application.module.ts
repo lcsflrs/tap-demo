@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { CqrsModule } from "@nestjs/cqrs";
 import { RequestEmailOtpHandler } from "./auth/commands/request-email-otp.handler";
 import { SignInGoogleHandler } from "./auth/commands/sign-in-google.handler";
+import { SubmitPendentDataHandler } from "./auth/commands/submit-pendent-data.handler";
 import { VerifyEmailOtpHandler } from "./auth/commands/verify-email-otp.handler";
 import { AuthJwtService } from "./auth/services/auth-jwt.service";
 import { GoogleTokenService } from "./auth/services/google-token.service";
@@ -12,6 +13,7 @@ const CommandHandlers = [
   RequestEmailOtpHandler,
   VerifyEmailOtpHandler,
   SignInGoogleHandler,
+  SubmitPendentDataHandler,
 ];
 
 @Module({

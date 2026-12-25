@@ -1,5 +1,6 @@
 import { isOperatorEmail } from "./config/operator-access";
 import { AuthUserStatus } from "src/domain/model/auth-user-status.enum";
+import { pendentFields, statusOf } from "src/domain/model/pendent-data";
 import type { UserRecord } from "src/domain/repositories/user.repository";
 
 export type SignInResult = {
@@ -21,8 +22,7 @@ export function buildSignInResult(
   user: UserRecord,
   token: string,
 ): SignInResult {
-  const pendent =
-    user.status === AuthUserStatus.PENDENT ? ["document", "phone"] : [];
+  const pendent = pendentFields(user);
 
   return {
     token,
@@ -33,7 +33,7 @@ export function buildSignInResult(
       image: user.image,
       operator: isOperatorEmail(user.email),
     },
-    status: user.status,
+    status: statusOf(user),
     pendent,
     hasCreditCard: false,
   };
