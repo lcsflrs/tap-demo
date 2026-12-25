@@ -4,7 +4,7 @@ import { Client } from 'pg';
 /** Cria um banco exclusivo para a suíte e o mantém para inspeção. */
 export async function createPartnerTestDatabase(
   adminUrl: string,
-  suite: 'p02' | 'step4',
+  suite: 'p02' | 'step4' | 'step5',
 ): Promise<string> {
   const name = `tap_${suite}_${randomUUID().replaceAll('-', '')}`;
   const admin = new Client({ connectionString: adminUrl });

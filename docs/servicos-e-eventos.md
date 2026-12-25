@@ -1,6 +1,6 @@
 # Serviços, eventos e sagas — tap-eda
 
-> Documento de referência do estado **atual** do monorepo (jun/2026). Descreve
+> Documento de referência do monorepo. Descreve
 > como os serviços se relacionam, quais eventos trafegam no broker e como a
 > saga de pedidos é orquestrada.
 
@@ -26,6 +26,7 @@ flowchart LR
     AGpay[payment gRPC :50054]
     AGauth[auth gRPC :50053]
     AG -->|gRPC| AGpay
+    PT[partner :4007] -->|ResolveSeller| AGpay
     AG -->|gRPC| AGauth
     ORgrpc -.->|mesmo processo| ORhttp
     RT -->|health poll GraphQL| ORhttp
@@ -41,6 +42,7 @@ flowchart LR
   EX --> RT
   PY --> EX
   IV --> EX
+  PT --> EX
   end
 ```
 
@@ -50,12 +52,13 @@ flowchart LR
 |-------|-----------|-----|
 | **Commands / queries (BFF)** | GraphQL no api-gateway → gRPC no order (`:50052`), auth (`:50053`) e payment (`:50054`) | Pedidos; login; wallet/cartão |
 | **Health / dev no order** | GraphQL HTTP `:4002` | Health poll do `realtime`; Playground local |
+| **Aptidão do Seller** | `partner` → gRPC em `payment` (`:50054`) | `ResolveSeller` antes da ativação de um Bar |
 | **Eventos de domínio** | RabbitMQ topic exchange | Saga, integração entre bounded contexts, monitor em tempo real |
 
 Contratos gRPC versionados em [`repos/contracts/proto/`](../repos/contracts/proto/).
 
-O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
-`order`, `payment` e `inventory` escrevem no broker (via Transactional Outbox).
+`order`, `payment`, `inventory` e `partner` publicam eventos de negócio via
+Transactional Outbox. O `api-gateway` e o `realtime` não publicam esses eventos.
 
 ---
 
@@ -68,18 +71,12 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 | **order** | 4002 (+ gRPC 50052) | `orders` | **Orquestrador da saga.** Cria pedidos, emite comandos `order.*-requested` e reage a fatos dos participantes. Expõe gRPC para o BFF e GraphQL para health/dev | DDD + CQRS + Outbox |
 | **payment** | 4003 (+ gRPC 50054) | `payment` | Saga: consome `order.payment-requested`, emite `payment.approved` / `payment.failed`. Wallet síncrono (cartão/preferência) via gRPC (ADR-008) | DDD + CQRS + Outbox + gRPC sync |
 | **auth** | 4006 (+ gRPC 50053) | `auth` | Identity síncrono (OTP email + Google). Sem RabbitMQ/outbox (ADR-007) | CQRS + gRPC sync |
+| **partner** | 4007 (gRPC 50055 reservada) | `partner` | Comandos internos de Partner, Operation e Bar. Consulta a aptidão do Seller em payment. Fica fora da saga de Order ([ADR-009](./adr/ADR-009-partner-operation-bar.md)) | DDD + CQRS + Outbox |
 | **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, simula reserva/confirmação/liberação de estoque (~85% sucesso na reserva) | DDD + CQRS + Outbox |
 | **realtime** | 4005 | — | Fan-out read-only. Consome **todos** os eventos (`#`) e expõe via GraphQL Subscription `domainEvents`. Também faz health poll dos demais serviços | PubSub + WS |
 
 ### Serviços planejados mas ainda não implementados
 
-- **partner** — bounded context planejado para Partner, Operation, Bar e roster.
-  Terá HTTP/GraphQL de health/dev em `:4007`, gRPC em `:50055`, schema
-  PostgreSQL `partner` e saída de fatos selecionados via Transactional Outbox.
-  Commands/queries serão síncronos e o serviço não participará da saga de
-  Order. A execução está condicionada aos gates P-01 a P-05 do
-  [ADR-009](./adr/ADR-009-partner-operation-bar.md); nenhum evento de `partner`
-  integra ainda o catálogo implantado abaixo.
 - **notification** — mencionado no README original; ainda não existe em `repos/`.
 
 ### Scripts de desenvolvimento (raiz)
@@ -88,6 +85,7 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 bun dev:api         # api-gateway
 bun dev:order       # order
 bun dev:payment     # payment
+bun dev:partner     # partner
 bun dev:inventory   # inventory
 bun dev:realtime    # realtime
 bun dev:webclient   # frontend
@@ -174,6 +172,17 @@ filtrar por `eventId` se necessário.
 | `inventory.failed` | Fato | Reserva falhou (simulado ~15%) |
 | `inventory.confirmed` | Fato | Estoque confirmado após pagamento |
 | `inventory.released` | Fato | Estoque liberado (compensação) |
+
+### Eventos emitidos pelo `partner`
+
+| Routing key | Tipo | Quando |
+|-------------|------|--------|
+| `operation.seller-selected` | Fato v1 | Primeira seleção de Seller vinculado ao Partner da Operation |
+| `bar.activated-for-charging` | Fato v1 | Primeira ativação após confirmação do Seller da Operation dona |
+
+O producer é `partner-service`. A ativação inclui somente `barId`,
+`ownerOperationId` e `activatedAt` no payload. O comando não cria pedido
+nem movimenta dinheiro. Uma repetição não gera outro fato.
 
 ---
 
@@ -309,6 +318,8 @@ order.inventory-released-saga.consumer
 | `inventory.released` | inventory | order (saga: `MarkOrderFailed`), realtime |
 | `order.completed` | order | realtime |
 | `order.failed` | order | realtime |
+| `operation.seller-selected` | partner | realtime |
+| `bar.activated-for-charging` | partner | realtime |
 
 Cada consumidor de domínio usa uma **fila durável** com binding na routing key
 específica. O `realtime` usa fila **efêmera** (`autoDelete`, binding `#`) por

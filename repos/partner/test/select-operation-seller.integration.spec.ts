@@ -1,22 +1,13 @@
 import 'reflect-metadata';
-import { ClsPluginTransactional } from '@nestjs-cls/transactional';
-import { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
 import {
   ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
-import { CommandBus, CqrsModule } from '@nestjs/cqrs';
-import { Test, TestingModule } from '@nestjs/testing';
-import { PrismaPg } from '@prisma/adapter-pg';
+import { CommandBus } from '@nestjs/cqrs';
+import { TestingModule } from '@nestjs/testing';
 import { Outbox } from '@tap/kernel/domain';
-import {
-  OutboxWorkerService,
-  PrismaService,
-  RabbitmqService,
-} from '@tap/kernel/infrastructure';
 import { afterAll, beforeAll, describe, expect, it, jest } from 'bun:test';
-import { ClsModule } from 'nestjs-cls';
 import { rejects } from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '../generated/prisma/client';
@@ -34,7 +25,7 @@ import {
   ProvisionPartnerCommand,
   ProvisionPartnerResult,
 } from '../src/application/partner/commands/provision-partner.handler';
-import { createPartnerTestDatabase } from './partner-test-database';
+import { createPartnerTestApp } from './partner-test-app';
 
 const adminUrl = process.env.PARTNER_TEST_ADMIN_DATABASE_URL;
 const databaseTests = adminUrl ? describe : describe.skip;
@@ -45,50 +36,8 @@ databaseTests('Passo 4 — seleção de Seller com PostgreSQL e CLS', () => {
   let bus: CommandBus;
 
   beforeAll(async () => {
-    const url = await createPartnerTestDatabase(adminUrl!, 'step4');
-    prisma = new PrismaClient({
-      adapter: new PrismaPg({ connectionString: url }, { schema: 'partner' }),
-    });
-    // O módulo de infraestrutura lê DATABASE_URL ao ser importado. A injeção
-    // usa sempre o client isolado, inclusive se o módulo estiver em cache.
-    const originalUrl = process.env.DATABASE_URL;
-    try {
-      process.env.DATABASE_URL = url;
-      const { PartnerPrismaModule } =
-        await import('../src/infrastructure/prisma/prisma-kernel.module.js');
-      const { ApplicationModule } =
-        await import('../src/application/application.module.js');
-      module = await Test.createTestingModule({
-        imports: [
-          CqrsModule.forRoot(),
-          ClsModule.forRoot({
-            plugins: [
-              new ClsPluginTransactional({
-                imports: [PartnerPrismaModule],
-                adapter: new TransactionalAdapterPrisma({
-                  prismaInjectionToken: PrismaClient,
-                  defaultTxOptions: { maxWait: 5_000, timeout: 5_000 },
-                  sqlFlavor: 'postgresql',
-                }),
-              }),
-            ],
-          }),
-          ApplicationModule,
-        ],
-      })
-        .overrideProvider(PrismaService)
-        .useValue({ client: prisma })
-        .overrideProvider(RabbitmqService)
-        .useValue({})
-        .overrideProvider(OutboxWorkerService)
-        .useValue({})
-        .compile();
-      await module.init();
-      bus = module.get(CommandBus);
-    } finally {
-      if (originalUrl === undefined) delete process.env.DATABASE_URL;
-      else process.env.DATABASE_URL = originalUrl;
-    }
+    ({ module, prisma } = await createPartnerTestApp(adminUrl!, 'step4'));
+    bus = module.get(CommandBus);
   }, 60_000);
 
   afterAll(async () => {

@@ -10,6 +10,7 @@ if (!process.env.PARTNER_TEST_ADMIN_DATABASE_URL) {
       'test',
       './test/partner-foundation.integration.spec.ts',
       './test/select-operation-seller.integration.spec.ts',
+      './test/activate-bar-for-charging.integration.spec.ts',
     ],
     {
       cwd: process.cwd(),

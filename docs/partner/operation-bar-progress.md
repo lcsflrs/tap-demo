@@ -4,11 +4,11 @@
 
 ## Ponto de continuidade
 
-**Passo 4 e servidor de P-03 implementados.** Cada Operation seleciona um Seller vinculado ao seu Partner. A consulta gRPC em `payment` confirma a aptidão do Seller. O próximo incremento é o Passo 5, com o cliente em `partner` e a ativação transacional do Bar. Falta validar o caso positivo com um Seller ativo no sandbox.
+**Passo 5 concluído localmente.** O comando interno `ActivateBarForCharging(barId)` confirma o Seller da Operation dona por gRPC em `payment` e grava a primeira ativação com evento e outbox. Os 270 testes do monorepo passaram. A homologação positiva depende de um Seller ativo da plataforma no sandbox.
 
-P-04 é o requisito de identidade de Worker fornecida por auth e habilita o Passo 6. Os métodos de Worker e ativação já presentes nos aggregates pertencem ao domínio puro do Passo 2. Os casos de uso correspondentes exigem também handlers, adapters, persistência e testes de integração.
+O próximo incremento é P-04, a confirmação da identidade de Worker em `auth`. O Passo 6 depende desse contrato para persistir e gerir o roster. Hoje só as regras puras do roster estão disponíveis.
 
-Conforme o ADR-009, itens 30–34, o backoffice administrativo externo guarda a confirmação e aciona o receptor. Os dois serviços foram testados separadamente. A homologação do [cadastro na IO Pay](../payment/plano-integracao-iopay.md) e a integração com o coordenador continuam pendentes.
+Conforme o ADR-009, itens 30–34, o backoffice administrativo externo guarda a confirmação e aciona o receptor. A homologação do [cadastro na IO Pay](../payment/plano-integracao-iopay.md) e a integração com o coordenador continuam pendentes.
 
 Este arquivo registra evidências de andamento. As fontes de requisitos continuam sendo o [packet](./operation-bar.packet.md), o [modelo aprovado](./operation-bar-domain-model.md) e o [passo selecionado do plano](./operation-bar-implementation-plan.md), com as decisões do [ADR-009](../adr/ADR-009-partner-operation-bar.md).
 
@@ -27,15 +27,15 @@ Os caminhos abaixo são relativos à raiz do monorepo.
 | P-02 produtor | `repos/payment/src/application/seller/commands/register-seller.handler.ts`, `seller-prisma.repository.ts`, `iopay-seller-registration.gateway.ts`, migration `20261225153000_register_seller` | Cadastro e reconhecimento implementados. Sete testes com PostgreSQL/CLS reais e dez testes de perfil e adapter com HTTP simulado. |
 | 4 — seleção | `repos/partner/src/application/operation/commands/select-operation-seller.handler.ts`, `operation-prisma.repository.ts`, `test/select-operation-seller.integration.spec.ts` | Comando interno registrado. Idempotência, concorrência, gravação atômica e preservação dos Bars verificadas em PostgreSQL. |
 | P-03 — resolução | `repos/contracts/proto/payment/v1/payment.proto`, `repos/payment/src/application/seller/queries/resolve-seller.handler.ts`, `repos/payment/test/seller-resolution.integration.spec.ts` | Servidor e contrato verificados por gRPC com PostgreSQL real e HTTP simulado. Consultas PF/PJ pendentes verificadas no sandbox. |
-| 5 — ativação | `repos/partner/src/domain/repositories/seller-resolution.gateway.ts` | Faltam cliente gRPC e handler de ativação em partner. |
+| 5 — ativação | [Handler](../../repos/partner/src/application/bar/commands/activate-bar-for-charging.handler.ts), [cliente de payment](../../repos/partner/src/infrastructure/clients/payment-seller-resolution.grpc-client.ts), [integração](../../repos/partner/test/activate-bar-for-charging.integration.spec.ts) | Bar, stream e outbox atômicos. Concorrência, rollback e respostas de payment verificados com gRPC local, PostgreSQL e CLS. |
 | P-04 → 6 — identidade e roster | `repos/partner/src/domain/repositories/worker-identity.gateway.ts`; `repos/contracts/proto/auth/v1/auth.proto`; `repos/partner/src/infrastructure/repositories/operation.mapper.ts` | Porta abstrata disponível. Entrega pendente: RPC de existência do subject, adapter e handlers de roster. O mapper atual reidrata `workers: []`; a persistência de Worker pertence ao Passo 6. |
 | 7–9 — queries, transporte e fechamento | `repos/partner/src/infrastructure/entrypoint/entrypoint.module.ts` | Entrypoint vazio. Queries, gRPC/BFF e cenário E2E permanecem incrementos futuros; P-05 será exigido para a fronteira pública. |
 
 ## Próxima ação e dependências
 
-1. Executar o Passo 5. Implementar o cliente de `ResolveSeller` em `partner` com prazo configurável de 5 s por padrão, revalidar o vínculo e exigir o mesmo ID escolhido pela Operation dona. Ativar o Bar e publicar o evento em uma única transação. Indisponibilidade e prazo excedido permanecem transitórios.
+1. Implementar P-04 conforme o ADR-009. Verificar existência do subject opaco em `auth` e distinguir ausência, indisponibilidade e timeout antes de iniciar o Passo 6.
 2. Para fechar a homologação de P-02, validar a criação e a busca por documento de um mesmo Seller no sandbox e, quando o transporte estiver disponível, o fluxo coordenado pelo backoffice. O [registro das consultas de sandbox](../payment/plano-integracao-iopay.md#resultados-do-sandbox-da-tap) documenta autenticação, permissão anunciada pela API e conferência de origem. Só a confirmação persistida autoriza o vínculo. Se o vínculo falhar, repetir apenas a chamada ao receptor.
-3. Homologar o sucesso de P-03 com um Seller ativo vinculado à plataforma de sandbox. P-04 e o Passo 6 permanecem posteriores ao Passo 5.
+3. Homologar P-03 e o Passo 5 com um Seller ativo vinculado à plataforma de sandbox. Seguir o [roteiro do Passo 5](../payment/plano-integracao-iopay.md#passo-5-implementado-em-partner--ativação-do-bar) sem cobrança.
 
 ## Rastreabilidade relevante
 
@@ -46,7 +46,8 @@ Os caminhos abaixo são relativos à raiz do monorepo.
 | R-110 | Handler verifica nome por Partner; `repos/partner/prisma/schema.prisma` declara unique `(partnerId, name)`; testes de handler e contrato de persistência passaram. |
 | R-005, R-008, R-111 | Relação `1:N` e consulta por par em `partner-seller.integration.spec.ts`. Seleção inicial e concorrência em `operation.aggregate.spec.ts`, `select-operation-seller.handler.spec.ts` e `select-operation-seller.integration.spec.ts`. |
 | R-006, R-007, R-022 | `seller-profile.ts` valida PF/PJ. O adapter verifica MCC e descritor. `Seller.taxpayerId` é único. O cadastro fiscal permanece em payment e não cria Operation nem Store. |
-| R-059, R-113 | A seleção preserva os Bars inativos. A [consulta de aptidão](../payment/plano-integracao-iopay.md#p-03-implementado-em-payment--resolução-da-aptidão) é pré-requisito para a ativação no Passo 5. |
+| R-059, R-113 | A seleção preserva os Bars inativos. A ativação exige a confirmação do mesmo Seller por `ResolveSeller` e a revalidação local sob bloqueio. |
+| R-111, R-116, R-023, R-070 | A única fonte é a Operation dona do Bar. Nenhum Seller no Bar, horário de funcionamento ou verificação de Ticket. |
 | R-080, R-081, R-085, R-117 | Escopo, roles e transições testados em `operation.aggregate.spec.ts`; persistência e identidade externa aguardam P-04/Passo 6. |
 | R-090, R-091 | Identidade permanece em auth. Payment registra e resolve o Seller. O contrato gRPC de resolução devolve apenas `sellerId`. |
 
@@ -387,3 +388,28 @@ P-03 deve confirmar a aptidão em `payment` antes do Passo 5. Permanecem pendent
 ### Pendências
 
 Validar a resposta positiva no sandbox quando houver um Seller ativo da plataforma. O cliente em `partner` e o comando `ActivateBarForCharging` pertencem ao Passo 5. A homologação de criação e reconhecimento por documento em P-02 continua independente dessa integração.
+
+## Registro de 2026-12-25 — Passo 5, ativação do Bar para cobrança
+
+### Base e escopo
+
+O worktree `feat/bar-activation` partiu de `48342ad` sem as mudanças locais de P-02 produtor, Passo 4 e P-03. Os pré-requisitos vieram do worktree `feat/connect-iopay` no mesmo commit, sem alterar a origem nem copiar credenciais. O protobuf foi regenerado pelo script da raiz. O Passo 5 reutiliza esse contrato, o schema existente de partner, o aggregate `Bar` e o evento v1. Não há nova migration de partner ou exposição no BFF.
+
+### Implementação e rastreabilidade
+
+- **R-059, R-091, R-113.** `src/infrastructure/clients/payment-seller-resolution.grpc-client.ts` implementa `SellerResolutionGateway` com o método e os codecs de `@tap/contracts/payment/v1`. A configuração de `PAYMENT_GRPC_URL` e `PAYMENT_SELLER_RESOLUTION_TIMEOUT_MS` está em `repos/partner/.env.example`. O prazo padrão é 5 s. Uma tentativa por comando distingue ID inválido, Seller ausente, inaptidão, indisponibilidade e prazo excedido. Confirmação vazia ou divergente é erro técnico. `infrastructure.module.ts`, `bar.module.ts`, `package.json` e `bun.lock` ligam os providers e dependências.
+- **R-111, R-116.** `src/application/bar/commands/activate-bar-for-charging.handler.ts` resolve a Operation exclusivamente por `ownerOperationId`, exige seleção e consulta o par confirmado. `@Transactional(Propagation.Never)` impede executar o RPC dentro de uma transação. Depois da confirmação, `lockForActivation` em `bar.repository.ts` e `bar-prisma.repository.ts` relê o Bar com `FOR UPDATE` e a Operation e o vínculo com `FOR SHARE`, conferindo os mesmos IDs. Alteração do contexto durante o RPC resulta em conflito. `bar.mapper.ts` reidrata apenas o estado do Bar.
+- **R-023, R-070.** O único input é `barId`. A transição independe de expediente e Ticket. O método de escrita `@Transactional()` persiste o Bar e usa `DomainEventPublisher` com `partner-service` na mesma transação CLS. A resposta contém `barId`, `ownerOperationId` e `chargeActivationStatus`. Somente a chamada que grava o fato devolve o `correlationId`. Um Bar já ativo dispensa nova resolução. Concorrentes que encontram o Bar ativo após o bloqueio também retornam sem escrita.
+- A fronteira transacional e o adapter estão documentados nos capítulos 02, 04 e 05 de `repos/order/docs/`. O [catálogo de eventos](../servicos-e-eventos.md) inclui seleção e ativação. A aptidão consultada não garante autorização financeira futura.
+
+### Evidências locais
+
+- **34 testes novos** em partner. Nove em `activate-bar-for-charging.handler.spec.ts`, nove em `test/payment-seller-resolution.grpc-client.spec.ts` e 16 em `test/activate-bar-for-charging.integration.spec.ts`. A [fixture gRPC](../../repos/partner/test/seller-resolution-server.ts) usa um servidor local com respostas controladas. A suíte verifica prazo padrão e timeout real, ID divergente, mudança de dono, Partner, Seller ou vínculo durante o RPC, quatro chamadas simultâneas e rollback após gravação real no stream ou na outbox. Somente uma chamada concorrente gravou o evento.
+- `test/partner-test-app.ts` compartilha a configuração Nest, CLS e Prisma com o Passo 4. `partner-test-database.ts` cria bases exclusivas e `run-partner-integration.ts` inclui a ativação. `bun run --cwd repos/partner test:integration` passou nos **36 cenários**, com 166 asserções. Os seis cenários adicionais da relação Partner–Seller rodaram na regressão.
+- `bun run test` passou com **270 testes, 0 falhas e 0 pulados**, incluindo 150 de partner e 62 de payment. Bun 1.3.12, Prisma 7.9.1 e PostgreSQL 18.3 isolado, com `PARTNER_TEST_ADMIN_DATABASE_URL`, `PARTNER_SELLER_TEST_ADMIN_DATABASE_URL` e `PAYMENT_SELLER_TEST_ADMIN_DATABASE_URL`. As migrations foram aplicadas em bancos novos, sem reset. A base da ativação nessa execução foi `tap_step5_b0591bc4050945b4801aea4e3df370b5`.
+- Verificação adicional em Node.js com os dois serviços compilados, gRPC, PostgreSQL, CLS e worker reais. Apenas HTTP financeiro e destino RabbitMQ simulados. Uma fixture pendente impediu a ativação. A resposta ativa permitiu a transição. A repetição dispensou nova consulta. O único envelope de ativação entregue pelo worker conservou o `eventId` do stream e o `correlationId` retornado. O teste não comprova entrega por um broker real.
+- Passaram `prisma:generate`, `prisma:validate`, `typecheck` e `build` da raiz. Lint e formatação de partner passaram no workspace. Para verificar os contratos sem incorporar mudanças ao índice do usuário e evitar diferenças de CRLF de auth, uma cópia isolada com LF e o mesmo lockfile passou em `bun install --frozen-lockfile`, `contracts:verify`, `lint` e `format:check`.
+
+### Homologação
+
+A IO Pay recusou a criação no sandbox e nenhum dos 17 Sellers listados estava ativo na verificação anterior. Aguardar o suporte e um recebedor ativo da plataforma. Nesta etapa não houve tráfego para a IO Pay, mudança de credenciais, criação de Seller externo ou movimentação financeira. A validação positiva no sandbox e o fluxo de onboarding pelo backoffice continuam pendentes.

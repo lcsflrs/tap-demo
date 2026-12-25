@@ -3,7 +3,9 @@ import { ChargeActivationStatus } from 'src/domain/model/charge-activation-statu
 import type { Prisma } from '../../../generated/prisma/client';
 import type { ChargeActivationStatus as PrismaChargeActivationStatus } from '../../../generated/prisma/enums';
 
-export type BarPersistenceRow = Prisma.BarGetPayload<Record<string, never>>;
+export type BarPersistenceRow = Prisma.BarGetPayload<{
+  select: { id: true; ownerOperationId: true; chargeActivationStatus: true };
+}>;
 
 export class BarMapper {
   static toPersistence(bar: Bar): Prisma.BarCreateInput {

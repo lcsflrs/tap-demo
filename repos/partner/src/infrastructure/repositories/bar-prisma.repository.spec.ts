@@ -74,7 +74,7 @@ describe('BarPrismaRepository', () => {
       repository.findById(new Id('bar-missing')),
     ).resolves.toBeNull();
     expect(update).toHaveBeenCalledWith({
-      where: { id: 'bar-1' },
+      where: { id: 'bar-1', ownerOperationId: 'operation-1' },
       data: {
         chargeActivationStatus:
           ChargeActivationStatus.NOT_ACTIVATED_FOR_CHARGING,

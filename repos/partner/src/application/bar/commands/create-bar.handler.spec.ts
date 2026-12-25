@@ -56,6 +56,10 @@ class InMemoryBarRepository extends BarRepository {
     this.records.set(bar.id.toJSON(), bar);
   }
 
+  async lockForActivation(): Promise<never> {
+    throw new Error('Unexpected activation during creation');
+  }
+
   async findById(id: Id): Promise<Bar | null> {
     return this.records.get(id.toJSON()) ?? null;
   }

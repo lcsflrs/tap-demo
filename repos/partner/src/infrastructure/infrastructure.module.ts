@@ -13,6 +13,8 @@ import { PartnerSellerRepository } from 'src/domain/repositories/partner-seller.
 import { BarRepository } from 'src/domain/repositories/bar.repository';
 import { OperationRepository } from 'src/domain/repositories/operation.repository';
 import { PartnerRepository } from 'src/domain/repositories/partner.repository';
+import { SellerResolutionGateway } from 'src/domain/repositories/seller-resolution.gateway';
+import { PaymentSellerResolutionGrpcClient } from './clients/payment-seller-resolution.grpc-client';
 import { PartnerPrismaModule } from './prisma/prisma-kernel.module';
 import { BarPrismaRepository } from './repositories/bar-prisma.repository';
 import { OperationPrismaRepository } from './repositories/operation-prisma.repository';
@@ -31,6 +33,11 @@ import { PartnerSellerPrismaRepository } from './repositories/partner-seller-pri
     PartnerPrismaDirectory,
     PartnerSellerPrismaDirectory,
     PartnerSellerPrismaRepository,
+    PaymentSellerResolutionGrpcClient,
+    {
+      provide: SellerResolutionGateway,
+      useExisting: PaymentSellerResolutionGrpcClient,
+    },
     {
       provide: PartnerSellerDirectory,
       useExisting: PartnerSellerPrismaDirectory,
@@ -57,6 +64,7 @@ import { PartnerSellerPrismaRepository } from './repositories/partner-seller-pri
     PartnerDirectory,
     PartnerSellerDirectory,
     PartnerSellerRepository,
+    SellerResolutionGateway,
     DomainEventStore,
     Outbox,
   ],

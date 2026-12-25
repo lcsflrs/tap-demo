@@ -539,6 +539,12 @@ describeWithDatabase('Partner, Operation and Bar integration', () => {
         return this.delegate.update(bar);
       }
 
+      lockForActivation(
+        ...args: Parameters<BarRepository['lockForActivation']>
+      ) {
+        return this.delegate.lockForActivation(...args);
+      }
+
       findById(id: Id): Promise<Bar | null> {
         return this.delegate.findById(id);
       }

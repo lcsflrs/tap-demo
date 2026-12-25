@@ -42,6 +42,7 @@ repos/order/                       # layout idêntico em payment e inventory
 │   │       └── factories/         # Builders puros que montam agregados a partir do DTO
 │   │
 │   ├── infrastructure/            # Adapters (implementações das portas) e entrypoints
+│   │   ├── clients/               # Adapters gRPC de saída, como ResolveSeller em partner
 │   │   ├── infrastructure.module.ts  # Liga cada contrato ao seu adapter com `useExisting`
 │   │   ├── repositories/          # Implementações Prisma dos repositórios de domínio + mappers
 │   │   ├── entrypoint/            # Entrypoints + EntrypointModule

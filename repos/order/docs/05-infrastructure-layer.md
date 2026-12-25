@@ -159,6 +159,15 @@ No `order`, os sete consumers da saga vivem em `application/saga/consumers/`; em
 
 Replay manual a partir da DLQ: [`docs/recipes/replay-da-dlq.md`](../../../docs/recipes/replay-da-dlq.md).
 
+## Cliente gRPC de payment em partner
+
+O adapter de `SellerResolutionGateway` em `infrastructure/clients/` usa
+`@tap/contracts/payment/v1` para o método e os codecs protobuf e
+`@grpc/grpc-js` para o canal, o prazo por chamada e os status do ADR-009.
+Ambos já fazem parte do workspace e são dependências diretas de partner.
+O provider Nest fecha o canal ao encerrar o módulo. O prazo do cliente
+é independente do limite da transação local.
+
 ## Entrypoints (`infrastructure/entrypoint/`)
 
 ### gRPC (integração BFF)

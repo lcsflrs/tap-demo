@@ -1,8 +1,8 @@
 # Plano de integração da Tap com a IO Pay
 
-Cadastro, seleção e resolução de aptidão implementados · Consultas verificadas em sandbox · Homologação de escrita pendente
+Cadastro, seleção, resolução e ativação de Bar implementados · Homologação com Seller ativo pendente
 
-**O serviço `payment` já expõe a consulta de aptidão do recebedor (Seller) por gRPC.** O próximo passo é integrar o `partner` a essa consulta para ativar a cobrança de um Bar. A autenticação e a leitura de Sellers pendentes passaram no sandbox. Faltam a validação com um recebedor ativo da plataforma, a homologação de criação e reconhecimento por documento e a chamada coordenada pelo backoffice.
+**O serviço `partner` consulta a aptidão do recebedor em `payment` antes de ativar um Bar.** A ativação é interna e não movimenta dinheiro. A autenticação e a leitura de Sellers pendentes passaram no sandbox em P-03. Faltam a validação com um recebedor ativo da plataforma, a homologação de criação e reconhecimento por documento e a chamada coordenada pelo backoffice.
 
 **Primeira venda proposta — cartão salvo, em uma parcela, na leitura de uma Ficha de Bar.** Essa escolha aproveita a carteira existente e preserva o momento da cobrança definido pela Tap. Validar Pix em sandbox em paralelo e liberá-lo primeiro na compra de ingresso, quando houver reserva de lote e tratamento de expiração. A prioridade comercial e a distribuição de taxas ainda precisam de decisão.
 
@@ -96,9 +96,18 @@ A [regra do piloto](../../repos/payment/src/domain/model/seller-eligibility.ts) 
 
 Os [testes de integração](../../repos/payment/test/seller-resolution.integration.spec.ts) usam gRPC e PostgreSQL reais com HTTP simulado. No sandbox da Tap, nenhum dos 17 Sellers vinculados da listagem consultada estava ativo. O adapter real recusou corretamente um PF e um PJ pendentes. O cenário positivo ainda precisa de um Seller ativo da plataforma. O cadastro ativo da própria Tap não serve como substituto.
 
-### Entregas seguintes — ativação e repasse
+### Passo 5 implementado em partner — ativação do Bar
 
-- **Passo 5.** Implementar o cliente gRPC em `partner`, aplicar o prazo configurável do ADR-009 e verificar novamente o vínculo do Partner. Ativar o Bar somente se o ID resolvido corresponder ao Seller da Operation dona. Uma falha transitória preserva o estado e permite nova tentativa.
+O [comando interno](../../repos/partner/src/application/bar/commands/activate-bar-for-charging.handler.ts) recebe apenas `barId`. Ele usa a Operation indicada por `ownerOperationId`, verifica a seleção e o vínculo do Partner e chama [ResolveSeller](../../repos/partner/src/infrastructure/clients/payment-seller-resolution.grpc-client.ts) uma vez fora da transação. Em [partner](../../repos/partner/.env.example), configurar `PAYMENT_GRPC_URL` (padrão `localhost:50054`) e `PAYMENT_SELLER_RESOLUTION_TIMEOUT_MS` (padrão 5.000 ms). O servidor aplica também seu próprio limite.
+
+O ID devolvido deve ser o solicitado. Resposta vazia ou divergente é falha de integração. Rejeições de negócio, falhas técnicas e prazos vencidos deixam o Bar intacto. Para falhas transitórias, repetir o comando. A transação local confirma novamente o dono, o Partner, a seleção e o vínculo sob bloqueio antes de gravar o estado e `bar.activated-for-charging` v1 no stream e na outbox. Um Bar já ativo retorna sucesso sem nova consulta nem evento. A aptidão deve ser verificada de novo quando houver cobrança.
+
+Os [testes de contrato](../../repos/partner/test/payment-seller-resolution.grpc-client.spec.ts) exercitam o prazo e os códigos gRPC. Os [testes de integração](../../repos/partner/test/activate-bar-for-charging.integration.spec.ts) usam PostgreSQL, CLS e gRPC local com respostas financeiras simuladas. Para executá-los, definir `PARTNER_TEST_ADMIN_DATABASE_URL` em uma instância isolada com permissão para criar bancos e rodar `bun run --cwd repos/partner test:integration`.
+
+**Homologação pendente.** Os 17 Sellers listados no sandbox estavam sem status ativo e a criação retornou `forbidden`. Confirmar as permissões com o suporte da IO Pay. Quando houver um Seller ativo da plataforma com cadastro reconhecido e vínculo confirmado, selecionar seu ID interno e ativar um Bar de teste. Verificar o ID retornado por P-03, o estado do Bar e um único evento com o mesmo `eventId` no stream e na outbox após uma repetição. Não é preciso cobrar para homologar o Passo 5.
+
+### Repasse
+
 - **Operação financeira.** Acompanhar separadamente [documentos e prova de vida](https://documenter.getpostman.com/view/42214416/2sBYHQ1hZb), [aceite contratual](https://documenter.getpostman.com/view/42214416/2sBYHaPxAj) e conta bancária de mesma titularidade para repasses. Confirmar a variante das rotas bancárias com a IO Pay. O [portal](https://iopay.com.br/developers/sellers) e a [coleção](https://documenter.getpostman.com/view/15909997/UVJigZXX#a71bb20d-2fbf-42e0-828d-a49b97337364) diferem no parâmetro `ID_DEV`.
 
 **Aceite** — cadastro pendente pode ser reconhecido. Bar com Seller inapto permanece inativo. Falha transitória permite nova consulta. Comprovar o destino do repasse antes do piloto.
