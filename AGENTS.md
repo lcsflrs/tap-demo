@@ -55,6 +55,19 @@ Ordem recomendada de leitura:
 8. [`docs/07-conventions-and-rules.md`](./repos/order/docs/07-conventions-and-rules.md) — nomenclatura e anti-padrões.
 9. [`docs/08-recipes.md`](./repos/order/docs/08-recipes.md) — receitas passo a passo.
 
+## Features no Orca
+
+Features são desenvolvidas pelo fluxo do Orca ([ADR-019](./docs/adr/ADR-019-fluxo-de-features-no-orca.md)). No checkout principal, `bun run feature` abre uma worktree por pedido, a partir de `origin/develop`, com [um Planner](./scripts/orca/planner.md). `bun run feature:check` confere a conexão e os modelos sem iniciar agentes.
+
+| Papel | Modelo | Responsabilidade |
+|---|---|---|
+| [Planner](./scripts/orca/planner.md) | GPT Astra | Investigar requisitos, esclarecer lacunas com o usuário e coordenar. Não edita o produto. |
+| [Implementer](./.claude/agents/implementer.md) | Claude Sonnet | Implementar, testar e documentar na mesma entrega. |
+| [Reviewer](./.claude/agents/reviewer.md) | Claude Opus | Conferir em leitura o resultado e devolver defeitos ao Implementer. |
+| [Council](./scripts/orca/council.md) | GPT Astra e Claude Fable | Deliberar sobre discordâncias técnicas. Impasses e decisões de negócio voltam ao usuário. |
+
+Se você recebeu uma tarefa com IDs de Task e Dispatch, cumpra apenas o papel recebido e reporte ao coordenador. Postgres, RabbitMQ e portas são compartilhados entre as worktrees: só uma feature por vez usa o ambiente local.
+
 ## Regras inegociáveis (resumo)
 
 Se você é um agente e está com pouco tempo de contexto, garanta pelo menos estas:
