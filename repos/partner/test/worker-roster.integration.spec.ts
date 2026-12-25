@@ -1,8 +1,5 @@
 import 'reflect-metadata';
-import {
-  ClsPluginTransactional,
-  TransactionHost,
-} from '@nestjs-cls/transactional';
+import { ClsPluginTransactional } from '@nestjs-cls/transactional';
 import { TransactionalAdapterPrisma } from '@nestjs-cls/transactional-adapter-prisma';
 import {
   BadGatewayException,
@@ -13,7 +10,6 @@ import {
 } from '@nestjs/common';
 import { CommandBus, CqrsModule } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { DomainEventPublisher } from '@tap/kernel/application';
 import { Id, Outbox } from '@tap/kernel/domain';
 import {
   OutboxWorkerService,
@@ -32,6 +28,7 @@ import {
   CreateEstablishmentResult,
 } from '../src/application/operation/commands/create-establishment.handler';
 import { DeactivateWorkerOperationalAccessCommand } from '../src/application/operation/commands/deactivate-worker-operational-access.handler';
+import { SelectOperationSellerCommand } from '../src/application/operation/commands/select-operation-seller.handler';
 import type {
   WorkerAccessResult,
   WorkerResult,
@@ -449,16 +446,15 @@ databaseTests('Passo 6 — CommandBus, gRPC, PostgreSQL e CLS', () => {
     const id = await establish();
     const sellerId = Id.generate();
     const { workerId } = await add(id);
-    const stale = await load(id);
-    const host = module.get(TransactionHost);
-    const publisher = module.get(DomainEventPublisher);
-    // Exercita a escrita de Seller disponível nesta base com um snapshot anterior.
+    await prisma.partnerSeller.create({
+      data: {
+        partnerId,
+        sellerId: sellerId.toJSON(),
+        confirmationId: randomUUID(),
+      },
+    });
     await Promise.all([
-      host.withTransaction(async () => {
-        stale.selectInitialSeller(sellerId);
-        await operations.update(stale);
-        await publisher.publishFrom(stale, { producer: 'partner-service' });
-      }),
+      bus.execute(new SelectOperationSellerCommand(id, sellerId.toJSON())),
       activate(id, workerId),
       change(id, workerId, WorkerRole.MANAGER),
       add(id),

@@ -130,6 +130,14 @@ export interface CardTokenizationSessionResponse {
   tokenizeUrl: string;
 }
 
+export interface ResolveSellerRequest {
+  sellerId: string;
+}
+
+export interface ResolveSellerResponse {
+  sellerId: string;
+}
+
 export const TAP_PAYMENT_V1_PACKAGE_NAME = "tap.payment.v1";
 
 function createBaseCreditCard(): CreditCard {
@@ -943,6 +951,80 @@ export const CardTokenizationSessionResponse: MessageFns<CardTokenizationSession
   },
 };
 
+function createBaseResolveSellerRequest(): ResolveSellerRequest {
+  return { sellerId: "" };
+}
+
+export const ResolveSellerRequest: MessageFns<ResolveSellerRequest> = {
+  encode(message: ResolveSellerRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.sellerId !== "") {
+      writer.uint32(10).string(message.sellerId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ResolveSellerRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseResolveSellerRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.sellerId = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
+function createBaseResolveSellerResponse(): ResolveSellerResponse {
+  return { sellerId: "" };
+}
+
+export const ResolveSellerResponse: MessageFns<ResolveSellerResponse> = {
+  encode(message: ResolveSellerResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.sellerId !== "") {
+      writer.uint32(10).string(message.sellerId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ResolveSellerResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseResolveSellerResponse();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.sellerId = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+};
+
 export interface PaymentServiceClient {
   addCreditCard(request: AddCreditCardRequest): Observable<AddCreditCardResponse>;
 
@@ -957,6 +1039,10 @@ export interface PaymentServiceClient {
   authenticateCard(request: AuthenticateCardRequest): Observable<AuthenticateCardResponse>;
 
   getCardTokenizationSession(request: CustomerIdRequest): Observable<CardTokenizationSessionResponse>;
+
+  /** Resolves the internal Seller ID only when eligible for online charges. */
+
+  resolveSeller(request: ResolveSellerRequest): Observable<ResolveSellerResponse>;
 }
 
 export interface PaymentServiceController {
@@ -993,6 +1079,12 @@ export interface PaymentServiceController {
     | Promise<CardTokenizationSessionResponse>
     | Observable<CardTokenizationSessionResponse>
     | CardTokenizationSessionResponse;
+
+  /** Resolves the internal Seller ID only when eligible for online charges. */
+
+  resolveSeller(
+    request: ResolveSellerRequest,
+  ): Promise<ResolveSellerResponse> | Observable<ResolveSellerResponse> | ResolveSellerResponse;
 }
 
 export function PaymentServiceControllerMethods() {
@@ -1005,6 +1097,7 @@ export function PaymentServiceControllerMethods() {
       "getWalletInfo",
       "authenticateCard",
       "getCardTokenizationSession",
+      "resolveSeller",
     ];
     for (const method of grpcMethods) {
       const descriptor: any = Reflect.getOwnPropertyDescriptor(constructor.prototype, method);
@@ -1096,6 +1189,17 @@ export const PaymentServiceService = {
     responseDeserialize: (value: Buffer): CardTokenizationSessionResponse =>
       CardTokenizationSessionResponse.decode(value),
   },
+  /** Resolves the internal Seller ID only when eligible for online charges. */
+  resolveSeller: {
+    path: "/tap.payment.v1.PaymentService/ResolveSeller" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ResolveSellerRequest): Buffer => Buffer.from(ResolveSellerRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ResolveSellerRequest => ResolveSellerRequest.decode(value),
+    responseSerialize: (value: ResolveSellerResponse): Buffer =>
+      Buffer.from(ResolveSellerResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ResolveSellerResponse => ResolveSellerResponse.decode(value),
+  },
 } as const;
 
 export interface PaymentServiceServer extends UntypedServiceImplementation {
@@ -1106,6 +1210,8 @@ export interface PaymentServiceServer extends UntypedServiceImplementation {
   getWalletInfo: handleUnaryCall<CustomerIdRequest, GetWalletInfoResponse>;
   authenticateCard: handleUnaryCall<AuthenticateCardRequest, AuthenticateCardResponse>;
   getCardTokenizationSession: handleUnaryCall<CustomerIdRequest, CardTokenizationSessionResponse>;
+  /** Resolves the internal Seller ID only when eligible for online charges. */
+  resolveSeller: handleUnaryCall<ResolveSellerRequest, ResolveSellerResponse>;
 }
 
 export interface MessageFns<T> {

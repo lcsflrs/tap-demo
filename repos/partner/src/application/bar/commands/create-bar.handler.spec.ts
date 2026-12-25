@@ -19,8 +19,9 @@ class InMemoryOperationRepository extends OperationRepository {
     this.records.set(operation.id.toJSON(), operation);
   }
 
-  async update(operation: Operation): Promise<void> {
+  async update(operation: Operation): Promise<boolean> {
     this.records.set(operation.id.toJSON(), operation);
+    return true;
   }
 
   async saveWorker(): Promise<void> {
@@ -57,6 +58,10 @@ class InMemoryBarRepository extends BarRepository {
 
   async update(bar: Bar): Promise<void> {
     this.records.set(bar.id.toJSON(), bar);
+  }
+
+  async lockForActivation(): Promise<never> {
+    throw new Error('Unexpected activation during creation');
   }
 
   async findById(id: Id): Promise<Bar | null> {

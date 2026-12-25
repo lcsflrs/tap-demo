@@ -26,6 +26,8 @@ flowchart LR
     AGpay[payment gRPC :50054]
     AGauth[auth gRPC :50053]
     AG -->|gRPC| AGpay
+    PT[partner :4007] -->|ResolveSeller| AGpay
+    PT -->|AuthSubjectExists| AGauth
     AG -->|gRPC| AGauth
     AGinv[inventory gRPC :50056]
     AG -->|gRPC catálogo| AGinv
@@ -43,7 +45,7 @@ flowchart LR
   EX --> RT
   PY --> EX
   IV --> EX
-  PT[partner :4007] -.->|outbox ligado, nenhum evento publicado| EX
+  PT --> EX
   end
 ```
 
@@ -53,12 +55,14 @@ flowchart LR
 |-------|-----------|-----|
 | **Commands / queries (BFF)** | GraphQL no api-gateway → gRPC no order (`:50052`), auth (`:50053`), payment (`:50054`) e inventory (`:50056`, só leitura) | Pedidos e fichas (ADR-016); login; wallet/cartão; catálogo da loja |
 | **Health / dev no order** | GraphQL HTTP `:4002` | Health poll do `realtime`; Playground local |
+| **Identidade do Worker** | `partner` → gRPC em `auth` (`:50053`) | `AuthSubjectExists` antes de incluir um Worker |
+| **Aptidão do Seller** | `partner` → gRPC em `payment` (`:50054`) | `ResolveSeller` antes da ativação de um Bar |
 | **Eventos de domínio** | RabbitMQ topic exchange | Saga, integração entre bounded contexts, monitor em tempo real |
 
 Contratos gRPC versionados em [`repos/contracts/proto/`](../repos/contracts/proto/).
 
-O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
-`order`, `payment` e `inventory` escrevem no broker (via Transactional Outbox).
+`order`, `payment`, `inventory` e `partner` publicam eventos de negócio via
+Transactional Outbox. O `api-gateway` e o `realtime` não publicam esses eventos.
 
 ---
 
@@ -69,11 +73,11 @@ O `api-gateway` e o `realtime` **não publicam** eventos de negócio. Apenas
 | **webclient** | 5173 (Vite) | — | UI React. Cadastro de pedidos + monitor de eventos em tempo real | SPA |
 | **api-gateway** | 4001 | — | BFF GraphQL. Delega ao `order` (`:50052`), `auth` (`:50053`) e `payment` (`:50054`) via gRPC e lê o catálogo do `inventory` (`:50056`). Sem DB, sem broker | BFF |
 | **order** | 4002 (+ gRPC 50052) | `orders` | **Orquestrador da saga.** Cria fichas e pedidos (a leitura da ficha cria o pedido, ADR-016), emite comandos `order.*-requested` e reage a fatos dos participantes. Expõe gRPC para o BFF e GraphQL para health/dev | DDD + CQRS + Outbox |
-| **payment** | 4003 (+ gRPC 50054) | `payment` | Saga: consome `order.payment-requested`, emite `payment.approved` / `payment.failed`. Wallet síncrono (cartão/preferência) via gRPC (ADR-008) | DDD + CQRS + Outbox + gRPC sync |
+| **payment** | 4003 (+ gRPC 50054) | `payment` | Saga: consome `order.payment-requested`, emite `payment.approved` / `payment.failed`. Wallet síncrono (cartão/preferência) via gRPC (ADR-008) e aptidão do Seller via `ResolveSeller` (ADR-009) | DDD + CQRS + Outbox + gRPC sync |
 | **auth** | 4006 (+ gRPC 50053) | `auth` | Identity síncrono (OTP email + Google; CPF e telefone, ADR-018). Sem RabbitMQ/outbox (ADR-007) | CQRS + gRPC sync |
 | **inventory** | 4004 | `inventory` | Consome `order.inventory-*-requested`, reserva, confirma e libera contra o saldo real por (loja, produto) e aceita ajuste de estoque (ADR-014); falha sorteada só com `INVENTORY_SIMULATE_FAILURE_RATE` | DDD + CQRS + Outbox |
 | **realtime** | 4005 | — | Fan-out read-only. Consome **todos** os eventos (`#`) e expõe via GraphQL Subscription `domainEvents`, com JWT no handshake: o cliente vê só os próprios eventos (payload por allowlist) e a stream completa exige `scope: ALL` com `REALTIME_MONITOR_ENABLED` (ADR-013). Também faz health poll dos demais serviços | PubSub + WS |
-| **partner** | 4007 (gRPC 50055 reservada) | `partner` | Partner, Operation, Bar e roster, fora da saga de Order (ADR-009). **Scaffold + domínio + persistência, sem transporte:** o GraphQL só expõe `health`, o `EntrypointModule` está vazio e o gRPC não está ligado. Os handlers (`provisionPartner`, `provisionPartnerSeller`, `createEstablishment`, `createBar`) existem e são testados, mas só são chamados internamente | DDD + CQRS + Outbox |
+| **partner** | 4007 (gRPC 50055 reservada) | `partner` | Comandos internos de Partner, Operation, Bar e Workers. Consulta a aptidão do Seller em `payment` e a identidade do Worker em `auth`. Fica fora da saga de Order ([ADR-009](./adr/ADR-009-partner-operation-bar.md)) | DDD + CQRS + Outbox |
 
 O andamento do `partner` e os gates P-01 a P-05 ficam em
 [`docs/partner/operation-bar-progress.md`](./partner/operation-bar-progress.md).
@@ -187,19 +191,21 @@ Com `paymentMethod` no comando ([ADR-017](./adr/ADR-017-saldo-e-metodo-de-pagame
 | `inventory.released` | Fato | Estoque liberado (compensação) |
 | `inventory.stock-adjusted` | Fato | Entrada ou ajuste de estoque pela mutation `adjustStock` (ADR-014) |
 
-### Eventos declarados pelo `partner` (ainda não publicados)
+### Eventos emitidos pelo `partner`
 
-O domínio do `partner` declara estas routing keys em
-`repos/partner/src/domain/events/routing-keys.ts`, mas nenhum handler as publica
-hoje e nenhum serviço as consome. Ficam aqui para que ninguém crie chaves
-conflitantes.
-
-| Routing key | Tipo | Quando (no domínio) |
+| Routing key | Tipo | Quando |
 |-------------|------|--------|
-| `operation.seller-selected` | Fato | Operation seleciona o Seller inicial |
-| `bar.activated-for-charging` | Fato | Bar fica apto a cobrar |
-| `operation.worker-access-activated` | Fato | Worker ganha acesso operacional |
-| `operation.worker-access-deactivated` | Fato | Worker perde acesso operacional |
+| `operation.seller-selected` | Fato v1 | Primeira seleção de Seller vinculado ao Partner da Operation |
+| `bar.activated-for-charging` | Fato v1 | Primeira ativação após confirmação do Seller da Operation dona |
+| `operation.worker-access-activated` | Fato v1 | Worker ganha acesso operacional |
+| `operation.worker-access-deactivated` | Fato v1 | Worker perde acesso operacional |
+
+O producer é `partner-service`. A ativação inclui somente `barId`,
+`ownerOperationId` e `activatedAt` no payload. O comando não cria pedido
+nem movimenta dinheiro. Uma repetição não gera outro fato.
+
+As chaves `operation.worker-access-activated` e `operation.worker-access-deactivated`
+estão reservadas para a gestão de Workers.
 
 ---
 
@@ -377,7 +383,9 @@ order.inventory-released-saga.consumer
 | `order.failed` | order | realtime |
 | `order.saga-timed-out` | order | realtime |
 | `inventory.stock-adjusted` | inventory | realtime |
-| `operation.*`, `bar.*` (declarados) | partner | nenhum — ainda não publicados |
+| `operation.seller-selected` | partner | realtime |
+| `bar.activated-for-charging` | partner | realtime |
+| `operation.worker-access-activated`, `operation.worker-access-deactivated` | partner | realtime |
 
 Cada consumidor de domínio usa uma **fila durável** com binding na routing key
 específica. O `realtime` usa fila **efêmera** (`autoDelete`, binding `#`) por
@@ -420,8 +428,9 @@ repos/order/src/domain/
 ```
 repos/auth/src/application/auth/commands/   ← OTP por e-mail e login Google (gRPC :50053, sem broker)
 repos/partner/src/application/              ← provisionPartner, provisionPartnerSeller,
-                                               createEstablishment, createBar (sem transporte)
-repos/partner/src/domain/events/            ← routing keys declaradas, não publicadas
+                                               createEstablishment, createBar,
+                                               selectOperationSeller, activateBarForCharging
+repos/partner/src/domain/events/            ← seleção de Seller, ativação de Bar e acesso de Worker
 ```
 
 ### Fan-out (`realtime`)

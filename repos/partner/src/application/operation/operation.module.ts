@@ -7,11 +7,13 @@ import { AddWorkerToRosterHandler } from './commands/add-worker-to-roster.handle
 import { ChangeWorkerRoleHandler } from './commands/change-worker-role.handler';
 import { CreateEstablishmentHandler } from './commands/create-establishment.handler';
 import { DeactivateWorkerOperationalAccessHandler } from './commands/deactivate-worker-operational-access.handler';
+import { SelectOperationSellerHandler } from './commands/select-operation-seller.handler';
 
 @Module({
   imports: [CqrsModule, InfrastructureModule],
   providers: [
     CreateEstablishmentHandler,
+    SelectOperationSellerHandler,
     AddWorkerToRosterHandler,
     ChangeWorkerRoleHandler,
     ActivateWorkerOperationalAccessHandler,

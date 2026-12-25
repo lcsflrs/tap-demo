@@ -7,6 +7,7 @@ import {
   OutboxEventTimeline,
   OutboxEventTimelineResolver,
 } from '@tap/kernel/infrastructure';
+import { SellerGrpcController } from './seller.grpc-controller';
 import { WalletGrpcController } from './wallet.grpc-controller';
 
 @Module({
@@ -16,7 +17,7 @@ import { WalletGrpcController } from './wallet.grpc-controller';
     CqrsModule,
     ApplicationModule,
   ],
-  controllers: [WalletGrpcController],
+  controllers: [WalletGrpcController, SellerGrpcController],
   providers: [OutboxEventTimelineResolver, OutboxEventTimeline],
 })
 export class EntrypointModule {}

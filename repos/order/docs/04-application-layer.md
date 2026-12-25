@@ -45,6 +45,34 @@ export class CreateXHandler implements ICommandHandler<CreateXCommand, CreateXRe
 }
 ```
 
+### Cadastro síncrono de Seller em payment
+
+Para o produtor de P-02 do [ADR-009](../../../docs/adr/ADR-009-partner-operation-bar.md),
+o handler coordena uma operação externa que pode sobreviver a um rollback
+local. Usar `@Transactional(Propagation.Never)` na coordenação impede começar
+dentro de uma transação alheia. Cada etapa de escrita do handler usa
+`@Transactional()` e confirma antes da próxima chamada HTTP. A reserva da
+chave e a autorização única de criação precisam sobreviver à perda da resposta.
+O cadastro é síncrono e retorna somente `sellerId`, sem fatos da saga ou outbox.
+Essa divisão se aplica exclusivamente ao cadastro de Seller.
+
+### Ativação de Bar em partner
+
+No Passo 5 do [ADR-009](../../../docs/adr/ADR-009-partner-operation-bar.md),
+`ActivateBarForChargingHandler.execute` usa `@Transactional(Propagation.Never)`
+para consultar uma vez o `ResolveSeller` de payment fora de qualquer transação.
+O comando recebe somente `barId`. Um Bar já ativo retorna seu estado sem
+chamada externa, escrita ou nova correlação.
+
+Após confirmar o mesmo Seller, o método de escrita usa `@Transactional()`.
+O repositório relê o Bar com bloqueio de atualização e protege a Operation
+dona e o vínculo Partner–Seller com bloqueios compartilhados até o commit.
+A consulta exige os mesmos IDs verificados antes da chamada. Se o contexto
+mudou, a confirmação perde a validade. Se outra ativação venceu, o comando
+retorna o estado ativo. Só a primeira transição grava Bar, stream e outbox
+e devolve o `correlationId` do publisher. A consulta financeira não reserva
+aptidão para cobranças futuras.
+
 ### Regras duras do handler
 
 1. **Sempre `@Transactional()`.** Event store + outbox + repositório precisam da mesma tx. Exceção de forma (não de regra): quando o handler faz I/O externo, o `@Transactional()` vai no método privado que grava, e o I/O fica fora da tx para não segurar conexão Prisma. Isso vale para leitura antes de gravar (o catálogo no `CreateOrderHandler`, [ADR-011](../../../docs/adr/ADR-011-catalogo-no-inventory-leitura-sincrona.md)) e para efeito depois do commit (o e-mail do OTP no `auth`, [ADR-012](../../../docs/adr/ADR-012-segredos-otp-e-google-no-auth.md)). Vale também para o statement atômico que precisa persistir mesmo quando a resposta é recusa (a tentativa de OTP): um rollback desfaria a contagem. Toda escrita de negócio continua dentro de uma única tx.

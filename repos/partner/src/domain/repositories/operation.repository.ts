@@ -6,7 +6,11 @@ export type WorkerChange = 'add' | 'role' | 'accessStatus';
 
 export abstract class OperationRepository {
   abstract save(operation: Operation): Promise<void>;
-  abstract update(operation: Operation): Promise<void>;
+  /** Returns false if the operation disappeared or its Seller changed since the read. */
+  abstract update(
+    operation: Operation,
+    expectedSellerId: Id | null,
+  ): Promise<boolean>;
   abstract saveWorker(
     operation: Operation,
     workerId: Id,

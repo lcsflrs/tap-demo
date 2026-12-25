@@ -15,8 +15,10 @@ import { PartnerSellerRepository } from 'src/domain/repositories/partner-seller.
 import { BarRepository } from 'src/domain/repositories/bar.repository';
 import { OperationRepository } from 'src/domain/repositories/operation.repository';
 import { PartnerRepository } from 'src/domain/repositories/partner.repository';
+import { SellerResolutionGateway } from 'src/domain/repositories/seller-resolution.gateway';
 import { WorkerIdentityGateway } from 'src/domain/repositories/worker-identity.gateway';
 import { AuthWorkerIdentityGrpcClient } from './clients/auth-worker-identity.grpc-client';
+import { PaymentSellerResolutionGrpcClient } from './clients/payment-seller-resolution.grpc-client';
 import { PartnerPrismaModule } from './prisma/prisma-kernel.module';
 import { BarPrismaRepository } from './repositories/bar-prisma.repository';
 import { OperationPrismaRepository } from './repositories/operation-prisma.repository';
@@ -46,6 +48,11 @@ import { PartnerSellerPrismaRepository } from './repositories/partner-seller-pri
       provide: WorkerIdentityGateway,
       useExisting: AuthWorkerIdentityGrpcClient,
     },
+    PaymentSellerResolutionGrpcClient,
+    {
+      provide: SellerResolutionGateway,
+      useExisting: PaymentSellerResolutionGrpcClient,
+    },
     {
       provide: PartnerSellerDirectory,
       useExisting: PartnerSellerPrismaDirectory,
@@ -73,6 +80,7 @@ import { PartnerSellerPrismaRepository } from './repositories/partner-seller-pri
     PartnerSellerDirectory,
     PartnerSellerRepository,
     WorkerIdentityGateway,
+    SellerResolutionGateway,
     DomainEventStore,
     Outbox,
   ],

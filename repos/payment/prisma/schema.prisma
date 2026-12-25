@@ -32,6 +32,30 @@ enum PaymentStatus {
   FAILED
 }
 
+// A reserva só representa um cadastro confirmado quando há providerSellerId.
+model Seller {
+  id                String    @id @default(uuid())
+  taxpayerId        String    @unique
+  providerScope     String
+  providerSellerId  String?   @unique
+  creationStartedAt DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  requests SellerRegistrationRequest[]
+}
+
+model SellerRegistrationRequest {
+  idempotencyKey String   @id
+  requestHash    String
+  sellerId       String
+  createdAt      DateTime @default(now())
+  confirmedAt    DateTime?
+  seller         Seller   @relation(fields: [sellerId], references: [id])
+
+  @@index([sellerId, requestHash])
+}
+
 enum DefaultPaymentMethod {
   CARD
   BALANCE

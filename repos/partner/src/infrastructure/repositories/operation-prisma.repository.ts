@@ -27,11 +27,19 @@ export class OperationPrismaRepository extends OperationRepository {
     });
   }
 
-  async update(operation: Operation): Promise<void> {
-    await this.txHost.tx.operation.update({
-      where: { id: operation.id.toJSON() },
+  async update(
+    operation: Operation,
+    expectedSellerId: Id | null,
+  ): Promise<boolean> {
+    const { count } = await this.txHost.tx.operation.updateMany({
+      where: {
+        id: operation.id.toJSON(),
+        partnerId: operation.partnerId.toJSON(),
+        sellerId: expectedSellerId?.toJSON() ?? null,
+      },
       data: OperationMapper.toUpdatePersistence(operation),
     });
+    return count === 1;
   }
 
   async saveWorker(
