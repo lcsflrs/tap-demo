@@ -24,6 +24,7 @@ Para padrões de implementação (handlers, outbox, camadas), use o docset canô
 | [ADR-016](./ADR-016-ficha-no-order-e-leitura-pelo-operador.md) | Ficha no `order` com preço congelado; a leitura pelo operador (claim interino do `auth`) cria o pedido | Aceito |
 | [ADR-017](./ADR-017-saldo-e-metodo-de-pagamento-na-saga.md) | Método escolhido na ficha; saldo na wallet debitado na saga; comando velho não é cobrado | Aceito |
 | [ADR-018](./ADR-018-dados-do-cadastro-no-auth.md) | CPF e telefone no `auth`, um CPF por conta; status derivado dos dados | Aceito |
+| [ADR-019](./ADR-019-fluxo-de-features-no-orca.md) | Desenvolvimento por feature no Orca: worktree própria, Planner, Implementer, Reviewer e Council | Aceito |
 
 ## Como registrar uma nova decisão
 

@@ -1,0 +1,14 @@
+# Configuração do Orca (https://orca.dev/docs/model/orca-yaml).
+# No terminal do checkout principal, bun run feature abre o fluxo por feature.
+# O launcher escolhe o modelo por sessão. Não inicie workers em defaultTabs.
+# Vale para cada worktree nova. No Windows, o setup roda como script .cmd.
+# @tap/kernel e @tap/contracts expõem seus tipos em dist/, ausente num checkout limpo.
+scripts:
+  setup: |
+    bun install --frozen-lockfile && bun run prisma:generate && bun run kernel:build && bun run --cwd repos/contracts build
+
+# O agente só começa depois que as dependências estiverem prontas.
+setupAgentStartupPolicy: wait-for-setup
+
+# Não compartilhe node_modules entre worktrees: os links @tap/* apontariam
+# para o código do checkout principal, e não para o da worktree.
