@@ -52,7 +52,16 @@ export class GrpcExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof HttpException) {
       const httpStatus = exception.getStatus();
-      if (httpStatus === HttpStatus.BAD_GATEWAY) {
+      if (httpStatus === HttpStatus.GATEWAY_TIMEOUT) {
+        return throwError(() => ({
+          code: status.DEADLINE_EXCEEDED,
+          message: exception.message,
+        }));
+      }
+      if (
+        httpStatus === HttpStatus.BAD_GATEWAY ||
+        httpStatus === HttpStatus.PRECONDITION_FAILED
+      ) {
         return throwError(() => ({
           code: status.FAILED_PRECONDITION,
           message: exception.message,

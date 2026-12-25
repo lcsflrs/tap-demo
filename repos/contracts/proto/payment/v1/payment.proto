@@ -87,6 +87,14 @@ message CardTokenizationSessionResponse {
   string tokenize_url = 3;
 }
 
+message ResolveSellerRequest {
+  string seller_id = 1;
+}
+
+message ResolveSellerResponse {
+  string seller_id = 1;
+}
+
 service PaymentService {
   rpc AddCreditCard(AddCreditCardRequest) returns (AddCreditCardResponse);
   rpc ListCreditCards(CustomerIdRequest) returns (ListCreditCardsResponse);
@@ -95,4 +103,6 @@ service PaymentService {
   rpc GetWalletInfo(CustomerIdRequest) returns (GetWalletInfoResponse);
   rpc AuthenticateCard(AuthenticateCardRequest) returns (AuthenticateCardResponse);
   rpc GetCardTokenizationSession(CustomerIdRequest) returns (CardTokenizationSessionResponse);
+  // Resolves the internal Seller ID only when eligible for online charges.
+  rpc ResolveSeller(ResolveSellerRequest) returns (ResolveSellerResponse);
 }

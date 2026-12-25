@@ -4,6 +4,7 @@ import { ApplicationModule } from '../../application/application.module';
 import { InfrastructureModule } from '../infrastructure.module';
 import { PaymentPrismaModule } from '../prisma/prisma-kernel.module';
 import { EventTimelineResolver } from './event-timeline.resolver';
+import { SellerGrpcController } from './seller.grpc-controller';
 import { WalletGrpcController } from './wallet.grpc-controller';
 
 @Module({
@@ -13,7 +14,7 @@ import { WalletGrpcController } from './wallet.grpc-controller';
     CqrsModule,
     ApplicationModule,
   ],
-  controllers: [WalletGrpcController],
+  controllers: [WalletGrpcController, SellerGrpcController],
   providers: [EventTimelineResolver],
 })
 export class EntrypointModule {}

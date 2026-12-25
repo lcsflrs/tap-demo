@@ -45,6 +45,17 @@ export class CreateXHandler implements ICommandHandler<CreateXCommand, CreateXRe
 }
 ```
 
+### Cadastro síncrono de Seller em payment
+
+Para o produtor de P-02 do [ADR-009](../../../docs/adr/ADR-009-partner-operation-bar.md),
+o handler coordena uma operação externa que pode sobreviver a um rollback
+local. Usar `@Transactional(Propagation.Never)` na coordenação impede começar
+dentro de uma transação alheia. Cada etapa de escrita do handler usa
+`@Transactional()` e confirma antes da próxima chamada HTTP. A reserva da
+chave e a autorização única de criação precisam sobreviver à perda da resposta.
+O cadastro é síncrono e retorna somente `sellerId`, sem fatos da saga ou outbox.
+Essa divisão se aplica exclusivamente ao cadastro de Seller.
+
 ### Regras duras do handler
 
 1. **Sempre `@Transactional()`.** Sem exceção. Event store + outbox + repositório precisam da mesma tx.
